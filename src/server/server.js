@@ -1,88 +1,107 @@
-// Fragment pédagogique : ne pas exposer sur Internet.
 var net = require('net');
-var users = {};
-const { serverCall, errMsg} = require("../messages");
+
+const {DEFAULT_HOST, DEFAULT_PORT, ACTIONS} = require('../constants');
+const {encode, createParser} = require('../protocol');
+const {serverHello, serverSend, serverBroadcast, serverListClients, serverQuit, serverError, serverUserConnected, serverUserDisconnected} = require('../messages');
+
+const users = {};
+const host = process.env.HOST || DEFAULT_HOST;
+const port = process.env.PORT || DEFAULT_PORT;
+
+function sendError(socket, message) { 
+    socket.write(encode(serverError(message)));
+}
+
+function broadcast(message, except = null) {
+    const data = encode(message); 
+    for (const name in users) { 
+        if (users[name] !== except) {
+            users[name].write(data); 
+        }
+    } 
+}
+
+function isInitialized(socket) {
+    return socket.name && users[socket.name] === socket;
+}
 
 var server = net.createServer((socket) => {
     console.log('CONNECTED from ' + socket.remoteAddress + ':' + socket.remotePort);
-    socket.on('data', function(data) {
-        const msg = JSON.parse(data);
-        console.log('DATA received from ' + socket.remoteAddress + ':' + data);
-
-        switch (msg.action) {
-            case 'client-hello':
-                if(!msg.sender) {
-                    socket.end(errMsg("Name is required"));
-                    return;
-                }
-                else if(users[msg.sender]) {
-                    if(socket !== users[msg.sender]) {
-                        socket.end(errMsg("Name already used"));
-                        return;
-                    }
-                }
-                else {
+    socket.on('data', createParser(
+        function(msg) {
+            console.log('DATA received from ' + socket.remoteAddress + ':', msg);
+            switch(msg.action) {
+                case ACTIONS.CLIENT_HELLO:
+                    if (!msg.sender)
+                        return sendError(socket, 'Usage : hello');
+                    if (socket.name)
+                        return sendError(socket, 'Client already initialized');
+                    if (users[msg.sender])
+                        return sendError(socket, 'Name already used');
                     users[msg.sender] = socket;
                     socket.name = msg.sender;
-                    const [msg_send, msg_broad] = serverCall(msg).split('\n');
-                    socket.write(msg_send);
-                    for(const name in users) {
-                        if (name !== msg.sender) {
-                            users[name].write(msg_broad);
-                        }
-                    }
-                }
-                break;
+                    socket.write(encode(serverHello(msg.sender)))
+                    broadcast(serverUserConnected(msg.sender), socket);
+                    break;
 
-            case 'client-send':
-                if(users[msg.sender]) {
-                    users[msg.dest].write(serverCall(msg));
-                }
-                else {
-                    socket.write(errMsg("User not initialized"));
-                }
-                break;
+                case ACTIONS.CLIENT_SEND:
+                    if (!isInitialized(socket))
+                        return sendError(socket, "D'abord les présentations...");
+                    if (!msg.dest || !msg.msg)
+                        return sendError(socket, 'Usage : s;dest;message');
+                    if (!users[msg.dest])
+                        return sendError(socket, 'User not found');
+                    users[msg.dest].write(encode(serverSend(socket.name, msg.msg)))
+                    break;
 
-            case 'client-broadcast':
-                if(users[msg.sender]) {
-                    for(const name in users){
-                        if(name !== msg.sender) {
-                            users[name].write(serverCall(msg));
-                        }
-                    }
-                }
-                break;
+                case ACTIONS.CLIENT_BROADCAST:
+                    if (!isInitialized(socket))
+                        return sendError(socket, "D'abord les présentations...");
+                    if (!msg.msg)
+                        return sendError(socket, 'Usage : b;message');
+                    broadcast(serverBroadcast(socket.name, msg.msg));
+                    break;
 
-            case 'client-list-clients':
-                if(users[msg.sender]) {
-                    socket.write(serverCall(msg, Object.keys(users).join('\n')));
-                }
-                break;
+                case ACTIONS.CLIENT_LIST_CLIENTS:
+                    if (!isInitialized(socket))
+                        return sendError(socket, "D'abord les présentations...");
+                    socket.write(encode(serverListClients(Object.keys(users)))); 
+                    break;
 
-            case 'client-quit':
-                if(users[msg.sender]) {
-                    const [msg_send, msg_broad] = serverCall(msg).split('\n');
-                    socket.write(msg_send);
+                case ACTIONS.CLIENT_QUIT:
+                    if (!isInitialized(socket))
+                        return sendError(socket, "D'abord les présentations...");
+                    socket.write(encode(serverQuit(socket.name))); 
                     socket.end();
-                }
-                break;
+                    break;
 
-            default:
-                if(!users[msg.sender]) {
-                    socket.end(errMsg("User not initialized"));
-                    return;
-                }
-                
+                default:
+                    sendError(socket, 'Action inconnue');
+            }
+        },
+        function() {
+            sendError(socket, 'Message JSON invalide');
         }
-    });
+    ));
+
     socket.on('close', function() {
-        const msg = {sender: socket.name, action: 'client-quit'};
-        const [msg_send, msg_broad] = serverCall(msg).split('\n');
-        socket.write(msg_send);
-        delete users[socket.name];
-        for(const name in users){
-            users[name].write(msg_broad);
+        if (!socket.name || users[socket.name] !== socket) {
+            return;
         }
-
+        const name = socket.name;
+        delete users[name];
+        broadcast(serverUserDisconnected(name), socket);
+        console.log('DISCONNECTED : ', name);
     });
-}).listen(process.env.PORT, process.env.IP);
+    socket.on('error', function(error) { 
+        console.error('Socket error:', error.message); 
+    });
+});
+
+server.listen(port, host, function() {
+    console.log('Server listening on ' + host + ':' + port );
+});
+
+server.on('error', function(error) {
+    console.error('Server error:', error.message); 
+});
