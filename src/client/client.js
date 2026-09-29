@@ -4,7 +4,7 @@ var client = new net.Socket();
 const readline = require('node:readline');
 const argv = require('yargs')(process.argv.slice(2)).argv;
 const { logaction } = require("../debug.js");
-const { clientCall, commands } = require("../messages.js");
+const { clientCall } = require("../messages.js");
 
 var name;
 if(argv.name) {

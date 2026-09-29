@@ -1,5 +1,4 @@
 const action = require('debug')('action');
-const {commands } = require("./messages");
 
 var arr = [];
 if(process.env.DEBUG) {
