@@ -1,5 +1,7 @@
 # Messagerie TCP — code de départ
 
+# Marion Lardeux et Aurore Lemanac'h
+
 Dans deux terminaux ouverts à la racine :
 
 1. `npm run server`
