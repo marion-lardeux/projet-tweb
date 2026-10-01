@@ -78,48 +78,48 @@ rl.on('line', function(line) {
     switch (command) {
         case 'help':
             if (content.length !== 1) {
-                console.log('Commande invalide');
+                console.log('Invalid command');
                 break;
             }
             showHelp();
             break;
         case 'hello' : 
             if (content.length !== 1) {
-                console.log('Commande invalide');
+                console.log('Invalid command');
                 break; 
             }
             message = hello(name);
             break;
         case 's' : 
             if (content.length !== 3) {
-                console.log('Usage : s;dest;message');
+                console.log('Syntax : s;dest;message');
                 break; 
             }
             message = send(name, content[1], content[2]);
             break; 
         case 'b':
             if (content.length !== 2) {
-                console.log('Usage : b;message');
+                console.log('Syntax : b;message');
                 break;
             }
             message = broadcast(name, content[1]);
             break;
         case 'ls' : 
             if (content.length !== 2 || content[1] !== '') {
-                console.log("La commande doit être 'ls;'");
+                console.log("Correct command is 'ls;'");
                 break;
             }
             message = listClients(name);
             break;
         case 'q':
             if (content.length !== 2 || content[1] !== '') {
-                console.log("La commande doit être 'q;'");
+                console.log("Correct command is 'q;'");
                 break;
             }
             message = quit(name);
             break;
         default:
-            console.log('Commande non existante');
+            console.log('Command does not exist');
             break; 
     }
     

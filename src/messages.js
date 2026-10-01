@@ -1,7 +1,7 @@
 const { ACTIONS } = require('./constants');
 
 function serverHello(name) {
-    return {sender: name, action: ACTIONS.SERVER_HELLO, msg: `Bienvenue ${name}`};
+    return {sender: name, action: ACTIONS.SERVER_HELLO, msg: `Welcome ${name}`};
 }
 
 function serverSend(sender, message) {
@@ -17,7 +17,7 @@ function serverListClients(clients) {
 }
 
 function serverQuit(name) {
-    return {sender: name, action: ACTIONS.SERVER_QUIT, msg: `Au revoir ${name}`};
+    return {sender: name, action: ACTIONS.SERVER_QUIT, msg: `Farewell ${name}`};
 }
 
 function serverError(message) {

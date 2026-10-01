@@ -33,7 +33,7 @@ var server = net.createServer((socket) => {
             switch(msg.action) {
                 case ACTIONS.CLIENT_HELLO:
                     if (!msg.sender)
-                        return sendError(socket, 'Usage : hello');
+                        return sendError(socket, 'Syntax : hello');
                     if (socket.name)
                         return sendError(socket, 'Client already initialized');
                     if (users[msg.sender])
@@ -46,9 +46,9 @@ var server = net.createServer((socket) => {
 
                 case ACTIONS.CLIENT_SEND:
                     if (!isInitialized(socket))
-                        return sendError(socket, "D'abord les présentations...");
+                        return sendError(socket, 'Introductions first...');
                     if (!msg.dest || !msg.msg)
-                        return sendError(socket, 'Usage : s;dest;message');
+                        return sendError(socket, 'Syntax : s;dest;message');
                     if (!users[msg.dest])
                         return sendError(socket, 'User not found');
                     users[msg.dest].write(encode(serverSend(socket.name, msg.msg)))
@@ -56,31 +56,31 @@ var server = net.createServer((socket) => {
 
                 case ACTIONS.CLIENT_BROADCAST:
                     if (!isInitialized(socket))
-                        return sendError(socket, "D'abord les présentations...");
+                        return sendError(socket, 'Introductions first...');
                     if (!msg.msg)
-                        return sendError(socket, 'Usage : b;message');
+                        return sendError(socket, 'Syntax : b;message');
                     broadcast(serverBroadcast(socket.name, msg.msg));
                     break;
 
                 case ACTIONS.CLIENT_LIST_CLIENTS:
                     if (!isInitialized(socket))
-                        return sendError(socket, "D'abord les présentations...");
+                        return sendError(socket, 'Introductions first...');
                     socket.write(encode(serverListClients(Object.keys(users)))); 
                     break;
 
                 case ACTIONS.CLIENT_QUIT:
                     if (!isInitialized(socket))
-                        return sendError(socket, "D'abord les présentations...");
+                        return sendError(socket, 'Introductions first...');
                     socket.write(encode(serverQuit(socket.name))); 
                     socket.end();
                     break;
 
                 default:
-                    sendError(socket, 'Action inconnue');
+                    sendError(socket, 'Unknown command');
             }
         },
         function() {
-            sendError(socket, 'Message JSON invalide');
+            sendError(socket, 'Invalid JSON message');
         }
     ));
 
