@@ -14,6 +14,11 @@ const host = process.env.HOST || DEFAULT_HOST;
 const port = process.env.PORT || DEFAULT_PORT;
 const name = argv.name;
 
+if(!name) {
+    console.log('Name is not specified in connection, aborting...');
+    return;
+}
+
 const rl = readline.createInterface({
     input: process.stdin,
     output: process.stdout,
@@ -22,13 +27,13 @@ const rl = readline.createInterface({
 
 function showHelp() {
     console.log('');
-    console.log('Commandes disponibles :');
-    console.log('  hello          Se présenter au serveur');
-    console.log('  s;dest;msg     Envoyer un message à un utilisateur');
-    console.log('  b;msg          Envoyer un message à tous');
-    console.log('  ls;            Afficher les utilisateurs connectés');
-    console.log('  q;             Quitter');
-    console.log('  help           Afficher aide');
+    console.log('Available commands :');
+    console.log('  hello          Introduce new user to the server');
+    console.log('  s;dest;msg     Send a private message to a user');
+    console.log('  b;msg          Broadcast a message to all users');
+    console.log('  ls;            Display a list of connected users');
+    console.log('  q;             Quit');
+    console.log('  help           Display help');
     console.log('');
 }
 
