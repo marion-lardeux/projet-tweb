@@ -2,9 +2,12 @@ var net = require('net');
 
 const {DEFAULT_HOST, DEFAULT_PORT, ACTIONS} = require('../constants');
 const {encode, createParser} = require('../protocol');
-const {serverHello, serverSend, serverBroadcast, serverListClients, serverQuit, serverError, serverUserConnected, serverUserDisconnected} = require('../messages');
+const {serverHello, serverSend, serverBroadcast, serverListClients, serverQuit, serverError, serverUserConnected, serverUserDisconnected,
+    serverCreateGroup
+} = require('../messages');
 
 const users = {};
+const groups = {};
 const host = process.env.HOST || DEFAULT_HOST;
 const port = process.env.PORT || DEFAULT_PORT;
 
@@ -73,6 +76,22 @@ var server = net.createServer((socket) => {
                         return sendError(socket, 'Introductions first...');
                     socket.write(encode(serverQuit(socket.name))); 
                     socket.end();
+                    break;
+
+                case ACTIONS.CLIENT_CGROUP:
+                    if (!isInitialized(socket))
+                        return sendError(socket, 'Introductions first...');
+                    if (!msg.group) {
+                        return sendError(socket, 'Syntax : cg;groupname');
+                    }
+                    groups[msg.group] = [socket.name];
+                    socket.write(encode(serverCreateGroup(socket.name, msg.group)));
+                    break;
+
+                case ACTIONS.CLIENT_GROUPS:
+                    if (!isInitialized(socket))
+                        return sendError(socket, 'Introductions first...');
+                    socket.write(encode(serverListClients(Object.keys(groups))));
                     break;
 
                 default:

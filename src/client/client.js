@@ -3,7 +3,7 @@ const net = require('net');
 const readline = require('node:readline');
 
 const {DEFAULT_HOST, DEFAULT_PORT, ACTIONS} = require('../constants');
-const {hello, send, broadcast, listClients, quit} = require('./commands');
+const {hello, send, broadcast, listClients, quit, createGroup, groups} = require('./commands');
 const {encode, createParser} = require('../protocol');
 const {logaction} = require('../debug');
 
@@ -51,10 +51,10 @@ client.on('data', createParser(
             console.log('Connected users :', message.clients.join(', ')); 
         }
         if (message.action === ACTIONS.SERVER_USER_CONNECTED) {
-            console.log(`${message.sender} a rejoint la conversation.`);
+            console.log(`${message.sender} has joined.`);
         }
         if (message.action === ACTIONS.SERVER_USER_DISCONNECTED) {
-            console.log(`${message.sender} a quitté la conversation.`);
+            console.log(`${message.sender} has left.`);
         }
         logaction(message.action);
         if (message.action === ACTIONS.SERVER_QUIT) {
@@ -63,7 +63,7 @@ client.on('data', createParser(
         rl.prompt();
     }, 
     function() {
-        console.error('Message JSON serveur invalide');
+        console.error('Invalid JSON server message');
         rl.prompt(); 
     }
 ));
@@ -83,14 +83,14 @@ rl.on('line', function(line) {
     switch (command) {
         case 'help':
             if (content.length !== 1) {
-                console.log('Invalid command');
+                console.log('Syntax : help');
                 break;
             }
             showHelp();
             break;
         case 'hello' : 
             if (content.length !== 1) {
-                console.log('Invalid command');
+                console.log('Syntax : hello');
                 break; 
             }
             message = hello(name);
@@ -111,17 +111,31 @@ rl.on('line', function(line) {
             break;
         case 'ls' : 
             if (content.length !== 2 || content[1] !== '') {
-                console.log("Correct command is 'ls;'");
+                console.log('Syntax : ls;');
                 break;
             }
             message = listClients(name);
             break;
         case 'q':
             if (content.length !== 2 || content[1] !== '') {
-                console.log("Correct command is 'q;'");
+                console.log('Syntax : q;');
                 break;
             }
             message = quit(name);
+            break;
+        case 'cg':
+            if (content.length !== 2) {
+                console.log('Syntax : cg;groupname');
+                break;
+            }
+            message = createGroup(name, content[1]);
+            break;
+        case 'groups':
+            if(content.length !== 2 || content[1] !== '') {
+                console.log('Syntax : groups;');
+                break;
+            }
+            message = groups(name);
             break;
         default:
             console.log('Command does not exist');
