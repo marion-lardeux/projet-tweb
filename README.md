@@ -1,6 +1,6 @@
 # Messagerie TCP — code de départ
 
-# Marion Lardeux et Aurore Lemanac'h
+# Marion Lardeux et Aurore Le Manac'h
 
 Dans deux terminaux ouverts à la racine :
 
