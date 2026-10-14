@@ -32,52 +32,52 @@ function serverUserDisconnected(name) {
     return {sender: name, action: ACTIONS.SERVER_USER_DISCONNECTED};
 }
 
-function serverCreateGroup(name, group) {
-    return {sender: name, group: group, action: ACTIONS.SERVER_CGROUP};
+function serverCreateGroup(group) {
+    return {group: group, action: ACTIONS.SERVER_GCREATE, msg: `Group ${group} was created.`};
 }
 
 function serverJoinGroup(name, group) {
-    return {sender: name, group: group, action: ACTIONS.SERVER_JOIN};
-}
-
-function serverBroadcastGroup(name, group, message) {
-    return {sender: name, group: group, msg: message, action: ACTIONS.SERVER_GBROADCAST};
-}
-
-function serverMembersGroup(name, group) {
-    return {sender: name, group: group, action: ACTIONS.SERVER_MEMBERS};
-}
-
-function serverMessagesGroup(name, group) {
-    return {sender: name, group: group, action: ACTIONS.SERVER_MSGS};
-}
-
-function serverGroups(name) {
-    return {sender: name, action: ACTIONS.SERVER_GROUPS};
+    return {sender: name, group: group, action: ACTIONS.SERVER_GJOIN, msg: `Joined group ${group}.`};
 }
 
 function serverLeaveGroup(name, group) {
-    return {sender: name, group: group, action: ACTIONS.SERVER_LEAVE};
+    return {sender: name, group: group, action: ACTIONS.SERVER_GLEAVE, msg: `Left group ${group}.`};
+}
+
+function serverBroadcastGroup(name, group, message) {
+    return {group: group, msg: message, action: ACTIONS.SERVER_GBROADCAST};
+}
+
+function serverMembersGroup(group, members) {
+    return {action: ACTIONS.SERVER_GMEMBERS, members: members};
+}
+
+function serverMessagesGroup(name, group) {
+    return {sender: name, group: group, action: ACTIONS.SERVER_GMSGS};
+}
+
+function serverListGroups(groups) {
+    return {action: ACTIONS.SERVER_GLIST, groups: groups};
 }
 
 function serverInviteGroup(name, group, dest) {
-    return {sender: name, group: group, dest: dest, action: ACTIONS.SERVER_INVITE};
+    return {sender: name, group: group, dest: dest, action: ACTIONS.SERVER_GINVITE};
 }
 
 function serverKickGroup(name, group, dest, reason) {
-    return {sender: name, group: group, dest: dest, reason: reason, action: ACTIONS.SERVER_KICK};
+    return {sender: name, group: group, dest: dest, reason: reason, action: ACTIONS.SERVER_GKICK};
 }
 
 function serverBanGroup(name, group, dest, reason) {
-    return {sender: name, group: group, dest:dest, reason: reason, action: ACTIONS.SERVER_BAN};
+    return {sender: name, group: group, dest:dest, reason: reason, action: ACTIONS.SERVER_GBAN};
 }
 
 function serverUnbanGroup(name, group, dest) {
-    return {sender: name, group: group, dest: dest, action: ACTIONS.SERVER_UNBAN};
+    return {sender: name, group: group, dest: dest, action: ACTIONS.SERVER_GUNBAN};
 }
 
 function serverStatesGroup(name, group) {
-    return {sender: name, group: group, action: ACTIONS.SERVER_STATES};
+    return {sender: name, group: group, action: ACTIONS.SERVER_GSTATES};
 }
 
 module.exports = {
@@ -91,11 +91,11 @@ module.exports = {
     serverUserDisconnected,
     serverCreateGroup,
     serverJoinGroup,
+    serverLeaveGroup,
     serverBroadcastGroup,
     serverMembersGroup,
     serverMessagesGroup,
-    serverGroups,
-    serverLeaveGroup,
+    serverListGroups,
     serverInviteGroup,
     serverKickGroup,
     serverBanGroup,

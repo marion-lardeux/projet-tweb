@@ -3,7 +3,7 @@ const net = require('net');
 
 const {DEFAULT_HOST, DEFAULT_PORT, ACTIONS} = require('../constants');
 const {screen, msg_box, global_users_box, group_users_box, type_box} = require('./ui');
-const {hello, send, broadcast, listClients, quit, createGroup, groups} = require('./commands');
+const {hello, send, broadcast, listClients, quit, createGroup, listGroups, joinGroup, leaveGroup, broadcastGroup} = require('./commands');
 const {encode, createParser} = require('../protocol');
 const {logaction} = require('../debug');
 
@@ -27,11 +27,14 @@ function showHelp() {
     msg_box.pushLine('  s;dest;msg     Send a private message to a user');
     msg_box.pushLine('  b;msg          Broadcast a message to all users');
     msg_box.pushLine('  ls;            Display a list of connected users');
-    msg_box.pushLine('  cg;groupname   Create a group');
-    msg_box.pushLine('  groups;        List groups');
+    msg_box.pushLine('  cg;group       Create a new group');
+    msg_box.pushLine('  groups;        Display a list of active groups');
+    msg_box.pushLine('  members;group  Display a list of group members');
+    msg_box.pushLine('  j;group        Join a group');
+    msg_box.pushLine('  leave;group    Leave a group');
     msg_box.pushLine('  q;             Quit');
     msg_box.pushLine('  help           Display help');
-    msg_box.pushLine('');
+    console.log('');
     screen.render();
 }
 
@@ -43,7 +46,7 @@ client.connect(port, host, function() {
 client.on('data', createParser(
     function(message) {
         if (message.msg) {
-            // Censé permettre de pouvoir tout afficher un gros message => Fonctionne pas encore ! 
+            // Censé permettre de pouvoir tout afficher un gros message => Fonctionne pas encore !
             const cleanMsg = message.msg.replace(/\r?\n/g, '\n');
             const lines = cleanMsg.split('\n');
             if (message.action === ACTIONS.SERVER_SEND) {
@@ -64,11 +67,23 @@ client.on('data', createParser(
             msg_box.pushLine(`Connected group members : [${message.group}] : ` + message.members.join(', '));
             group_users_box.setContent(`{bold}Group [${message.group}] :{/bold}\n` + message.members.join('\n'));
         }
+        if (message.groups) {
+            console.log('Active groups :', message.groups.join(', '));
+        }
+        if (message.members) {
+            console.log('Group members :', message.members.join(', '));
+        }
         if (message.action === ACTIONS.SERVER_USER_CONNECTED) {
-            msg_box.pushLine(`{green-fg}>>> ${message.sender} a rejoint le chat.{/green-fg}`);
+            msg_box.pushLine(`{green-fg}>>> ${message.sender} has joined the chat.{/green-fg}`);
         }
         if (message.action === ACTIONS.SERVER_USER_DISCONNECTED) {
-            msg_box.pushLine(`{red-fg}<<< ${message.sender} a quitté le chat.{/red-fg}`);
+            msg_box.pushLine(`{red-fg}<<< ${message.sender} has left the chat.{/red-fg}`);
+        }
+        if (message.action === ACTIONS.SERVER_GJOIN) {
+            msg_box.pushLine(`{green-fg}>>> ${message.sender} has joined group ${message.group}.{/green-fg}`);
+        }
+        if (message.action === ACTIONS.SERVER_GLEAVE) {
+            msg_box.pushLine(`{red-fg}<<< ${message.sender} has left the group ${message.group}.{/red-fg}`);
         }
         logaction(message.action);
         if (message.action === ACTIONS.SERVER_QUIT) {
@@ -95,7 +110,7 @@ client.on('close', function() {
 
 type_box.on('submit', function(line) {
     const content = line.split(';');
-    const command = content[0].trim(); 
+    const command = content[0].trim();
     let message; 
     switch (command) {
         case 'help':
@@ -143,10 +158,10 @@ type_box.on('submit', function(line) {
             break;
         case 'cg':
             if (content.length !== 2) {
-                msg_box.pushLine('Syntax : cg;groupname');
+                msg_box.pushLine('Syntax : cg;group');
                 break;
             }
-            message = createGroup(name, content[1]);
+            message = createGroup(content[1]);
             setTimeout(() => {client.write(encode(groups(name)));}, 100);
             break;
         case 'groups':
@@ -154,7 +169,28 @@ type_box.on('submit', function(line) {
                 msg_box.pushLine('Syntax : groups;');
                 break;
             }
-            message = groups(name);
+            message = listGroups(name);
+            break;
+        case 'j':
+            if (content.length !== 2) {
+                msg_box.pushLine('Syntax : j;group');
+                break;
+            }
+            message = joinGroup(name, content[1]);
+            break;
+        case 'leave':
+            if (content.length !== 2) {
+                msg_box.pushLine('Syntax : leave;group');
+                break;
+            }
+            message = leaveGroup(name, content[1]);
+            break;
+        case 'bg':
+            if (content.length !== 3) {
+                msg_box.pushLine('Syntax : bg;group;msg');
+                break;
+            }
+            message = broadcastGroup(name, content[1], content[2])
             break;
         default:
             msg_box.pushLine('Command does not exist');

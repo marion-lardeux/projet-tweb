@@ -20,12 +20,16 @@ function quit(name) {
     return {sender: name, action: ACTIONS.CLIENT_QUIT};
 }
 
-function createGroup(name, group) {
-    return {sender: name, group: group, action: ACTIONS.CLIENT_CGROUP};
+function createGroup(group) {
+    return {group: group, action: ACTIONS.CLIENT_GCREATE};
 }
 
 function joinGroup(name, group) {
-    return {sender: name, group: group, action: ACTIONS.CLIENT_JOIN};
+    return {sender: name, group: group, action: ACTIONS.CLIENT_GJOIN};
+}
+
+function leaveGroup(name, group) {
+    return {sender: name, group: group, action: ACTIONS.CLIENT_GLEAVE};
 }
 
 function broadcastGroup(name, group, message) {
@@ -33,39 +37,35 @@ function broadcastGroup(name, group, message) {
 }
 
 function membersGroup(name, group) {
-    return {sender: name, group: group, action: ACTIONS.CLIENT_MEMBERS};
+    return {sender: name, group: group, action: ACTIONS.CLIENT_GMEMBERS};
 }
 
 function messagesGroup(name, group) {
-    return {sender: name, group: group, action: ACTIONS.CLIENT_MSGS};
+    return {sender: name, group: group, action: ACTIONS.CLIENT_GMSGS};
 }
 
-function groups(name) {
-    return {sender: name, action: ACTIONS.CLIENT_GROUPS};
-}
-
-function leaveGroup(name, group) {
-    return {sender: name, group: group, action: ACTIONS.CLIENT_LEAVE};
+function listGroups(name) {
+    return {sender: name, action: ACTIONS.CLIENT_GLIST};
 }
 
 function inviteGroup(name, group, dest) {
-    return {sender: name, group: group, dest: dest, action: ACTIONS.CLIENT_INVITE};
+    return {sender: name, group: group, dest: dest, action: ACTIONS.CLIENT_GINVITE};
 }
 
 function kickGroup(name, group, dest, reason) {
-    return {sender: name, group: group, dest: dest, reason: reason, action: ACTIONS.CLIENT_KICK};
+    return {sender: name, group: group, dest: dest, reason: reason, action: ACTIONS.CLIENT_GKICK};
 }
 
 function banGroup(name, group, dest, reason) {
-    return {sender: name, group: group, dest:dest, reason: reason, action: ACTIONS.CLIENT_BAN};
+    return {sender: name, group: group, dest:dest, reason: reason, action: ACTIONS.CLIENT_GBAN};
 }
 
 function unbanGroup(name, group, dest) {
-    return {sender: name, group: group, dest: dest, action: ACTIONS.CLIENT_UNBAN};
+    return {sender: name, group: group, dest: dest, action: ACTIONS.CLIENT_GUNBAN};
 }
 
 function statesGroup(name, group) {
-    return {sender: name, group: group, action: ACTIONS.CLIENT_STATES};
+    return {sender: name, group: group, action: ACTIONS.CLIENT_GSTATES};
 }
 
 module.exports = {
@@ -79,7 +79,7 @@ module.exports = {
     broadcastGroup,
     membersGroup,
     messagesGroup,
-    groups,
+    listGroups,
     leaveGroup,
     inviteGroup,
     kickGroup,
