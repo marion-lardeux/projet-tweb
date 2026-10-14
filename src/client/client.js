@@ -162,7 +162,7 @@ type_box.on('submit', function(line) {
                 break;
             }
             message = createGroup(content[1]);
-            setTimeout(() => {client.write(encode(groups(name)));}, 100);
+            setTimeout(() => {client.write(encode(listGroups(name)));}, 100);
             break;
         case 'groups':
             if(content.length !== 2 || content[1] !== '') {
