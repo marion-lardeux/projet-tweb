@@ -7,6 +7,7 @@
     "client": "node src/client/client.js"
   },
   "dependencies": {
+    "blessed": "^0.1.81",
     "debug": "^4.4.3",
     "yargs": "17.7.2"
   }

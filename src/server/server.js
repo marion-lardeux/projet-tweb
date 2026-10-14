@@ -2,9 +2,7 @@ var net = require('net');
 
 const {DEFAULT_HOST, DEFAULT_PORT, ACTIONS} = require('../constants');
 const {encode, createParser} = require('../protocol');
-const {serverHello, serverSend, serverBroadcast, serverListClients, serverQuit, serverError, serverUserConnected, serverUserDisconnected,
-    serverCreateGroup
-} = require('../messages');
+const {serverHello, serverSend, serverBroadcast, serverListClients, serverQuit, serverError, serverUserConnected, serverUserDisconnected, serverCreateGroup} = require('../messages');
 
 const users = {};
 const groups = {};
@@ -45,6 +43,7 @@ var server = net.createServer((socket) => {
                     socket.name = msg.sender;
                     socket.write(encode(serverHello(msg.sender)))
                     broadcast(serverUserConnected(msg.sender), socket);
+                    broadcast(serverListClients(Object.keys(users)));
                     break;
 
                 case ACTIONS.CLIENT_SEND:
@@ -110,6 +109,7 @@ var server = net.createServer((socket) => {
         const name = socket.name;
         delete users[name];
         broadcast(serverUserDisconnected(name), socket);
+        broadcast(serverListClients(Object.keys(users)));
         console.log('DISCONNECTED : ', name);
     });
     socket.on('error', function(error) { 
