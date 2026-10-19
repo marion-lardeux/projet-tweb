@@ -1,4 +1,4 @@
-const { ACTIONS } = require('../constants');
+const {ACTIONS} = require('../constants');
 
 function hello(name) {
     return {sender: name, action: ACTIONS.CLIENT_HELLO};
@@ -20,12 +20,12 @@ function quit(name) {
     return {sender: name, action: ACTIONS.CLIENT_QUIT};
 }
 
-function createGroup(group) {
-    return {group: group, action: ACTIONS.CLIENT_GCREATE};
+function createGroup(name, group) {
+    return {sender: name, group: group, action: ACTIONS.CLIENT_GCREATE};
 }
 
 function listGroups(name) {
-    return {sender: name, action: ACTIONS.CLIENT_GLIST};
+    return {name: name, action: ACTIONS.CLIENT_GLIST};
 }
 
 function joinGroup(name, group) {

@@ -1,4 +1,4 @@
-const { ACTIONS } = require('./constants');
+const {ACTIONS} = require('./constants');
 
 function serverHello(name) {
     return {sender: name, action: ACTIONS.SERVER_HELLO, msg: `Welcome ${name}`};
@@ -56,8 +56,8 @@ function serverBroadcastGroup(name, group, message) {
     return {sender: name, group: group, msg: message, action: ACTIONS.SERVER_GBROADCAST};
 }
 
-function serverMessagesGroup(name, group) {
-    return {sender: name, group: group, action: ACTIONS.SERVER_GMSGS};
+function serverMessagesGroup(group, messages) {
+    return {group: group, messages: messages, action: ACTIONS.SERVER_GMSGS};
 }
 
 function serverInviteGroup(name, group, dest) {
@@ -76,8 +76,8 @@ function serverUnbanGroup(name, group, dest) {
     return {sender: name, group: group, dest: dest, action: ACTIONS.SERVER_GUNBAN};
 }
 
-function serverStatesGroup(name, group) {
-    return {sender: name, group: group, action: ACTIONS.SERVER_GSTATES};
+function serverStatesGroup(group, states) {
+    return {group: group, states: states, action: ACTIONS.SERVER_GSTATES};
 }
 
 function serverAdmin(name, group, member) {
