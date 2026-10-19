@@ -3,7 +3,7 @@ const net = require('net');
 
 const {DEFAULT_HOST, DEFAULT_PORT, ACTIONS} = require('../constants');
 const {screen, msg_box, global_users_box, group_users_box, type_box} = require('./ui');
-const {hello, send, broadcast, listClients, quit, createGroup, listGroups, joinGroup, leaveGroup, broadcastGroup} = require('./commands');
+const {hello, send, broadcast, listClients, quit, createGroup, listGroups, joinGroup, leaveGroup, broadcastGroup, membersGroup, admin} = require('./commands');
 const {encode, createParser} = require('../protocol');
 const {logaction} = require('../debug');
 
@@ -23,18 +23,19 @@ if(!name) {
 function showHelp() {
     msg_box.pushLine('');
     msg_box.pushLine('Available commands :');
-    msg_box.pushLine('  hello          Introduce new user to the server');
-    msg_box.pushLine('  s;dest;msg     Send a private message to a user');
-    msg_box.pushLine('  b;msg          Broadcast a message to all users');
-    msg_box.pushLine('  ls;            Display a list of connected users');
-    msg_box.pushLine('  cg;group       Create a new group');
-    msg_box.pushLine('  groups;        Display a list of active groups');
-    msg_box.pushLine('  members;group  Display a list of group members');
-    msg_box.pushLine('  j;group        Join a group');
-    msg_box.pushLine('  leave;group    Leave a group');
-    msg_box.pushLine('  q;             Quit');
-    msg_box.pushLine('  help           Display help');
-    console.log('');
+    msg_box.pushLine('  hello               Introduce new user to the server');
+    msg_box.pushLine('  s;dest;msg          Send a private message to a user');
+    msg_box.pushLine('  b;msg               Broadcast a message to all users');
+    msg_box.pushLine('  ls;                 Display a list of connected users');
+    msg_box.pushLine('  cg;group            Create a new group');
+    msg_box.pushLine('  groups;             Display a list of active groups');
+    msg_box.pushLine('  j;group             Join a group');
+    msg_box.pushLine('  leave;group         Leave a group');
+    msg_box.pushLine('  members;group       Display a list of group members');
+    msg_box.pushLine('  admin;group;member  [Admin] Give admin rights to a group member');
+    msg_box.pushLine('  q;                  Quit');
+    msg_box.pushLine('  help                Display help');
+    msg_box.pushLine('');
     screen.render();
 }
 
@@ -50,28 +51,39 @@ client.on('data', createParser(
             const cleanMsg = message.msg.replace(/\r?\n/g, '\n');
             const lines = cleanMsg.split('\n');
             if (message.action === ACTIONS.SERVER_SEND) {
-                lines.forEach(line => {msg_box.pushLine(`{cyan-fg}[Privé] ${message.sender} : ${line}{/cyan-fg}`);});
+                lines.forEach(line => {msg_box.pushLine(`{cyan-fg}[Private]\n${message.sender} -> ${message.dest} : ${line}{/cyan-fg}`);});
             }
             else if (message.action === ACTIONS.SERVER_BROADCAST) {
-                lines.forEach(line => {msg_box.pushLine(`{yellow-fg}[Broadcast] ${message.sender} : ${line}{/yellow-fg}`);});
+                lines.forEach(line => {msg_box.pushLine(`{yellow-fg}[Broadcast]\n${message.sender} : ${line}{/yellow-fg}`);});
+            }
+            else if (message.action === ACTIONS.SERVER_GBROADCAST) {
+                lines.forEach(line => {msg_box.pushLine(`{blue-fg}[${message.group}]\n${message.sender} : ${line}{/blue-fg}`);});
             }
             else {
-                lines.forEach(line => {msg_box.pushLine(`${message.sender ? message.sender + ' : ' : ''}${line}`);});
+                lines.forEach(line => {msg_box.pushLine(line);});
             }
             msg_box.setScrollPerc(100);
         }
-        if (message.clients) {
+        if (message.action === ACTIONS.SERVER_LIST_CLIENTS) {
+            if (message.cmd) {
+                msg_box.pushLine('Connected users : ' + message.clients.join(', '));
+            }
             global_users_box.setContent('{bold}Global Users :{/bold}\n' + message.clients.join('\n'));
         }
-        if (message.members && message.group) {
-            msg_box.pushLine(`Connected group members : [${message.group}] : ` + message.members.join(', '));
-            group_users_box.setContent(`{bold}Group [${message.group}] :{/bold}\n` + message.members.join('\n'));
+        if (message.action === ACTIONS.SERVER_GMEMBERS) {
+            if (message.group) {
+                if (message.cmd) {
+                    msg_box.pushLine('Connected [' + message.group + '] admins : ' + message.members[0].join(', '));
+                    msg_box.pushLine('Connected [' + message.group + '] members : ' + message.members[1].join(', '));
+                }
+                group_users_box.setContent(`{bold}Group [${message.group}]{/bold}\nAdmins :\n` + message.members[0].join('\n') + `\n\nUsers :\n` + message.members[1].join('\n'));
+            }
+            else {
+                group_users_box.setContent('{bold}Group Members :{/bold}\n(No active group)');
+            }
         }
-        if (message.groups) {
-            console.log('Active groups :', message.groups.join(', '));
-        }
-        if (message.members) {
-            console.log('Group members :', message.members.join(', '));
+        if (message.action === ACTIONS.SERVER_GLIST) {
+            msg_box.pushLine('Active groups : ' + message.groups.join(', '));
         }
         if (message.action === ACTIONS.SERVER_USER_CONNECTED) {
             msg_box.pushLine(`{green-fg}>>> ${message.sender} has joined the chat.{/green-fg}`);
@@ -126,7 +138,6 @@ type_box.on('submit', function(line) {
                 break; 
             }
             message = hello(name);
-            setTimeout(() => {client.write(encode(listClients(name)));}, 100);
             break;
         case 's' : 
             if (content.length !== 3) {
@@ -147,7 +158,7 @@ type_box.on('submit', function(line) {
                 msg_box.pushLine('Syntax : ls;');
                 break;
             }
-            message = listClients(name);
+            message = listClients(name, true);
             break;
         case 'q':
             if (content.length !== 2 || content[1] !== '') {
@@ -162,14 +173,13 @@ type_box.on('submit', function(line) {
                 break;
             }
             message = createGroup(content[1]);
-            setTimeout(() => {client.write(encode(listGroups(name)));}, 100);
             break;
         case 'groups':
             if(content.length !== 2 || content[1] !== '') {
                 msg_box.pushLine('Syntax : groups;');
                 break;
             }
-            message = listGroups(name);
+            message = listGroups(name, true);
             break;
         case 'j':
             if (content.length !== 2) {
@@ -185,12 +195,26 @@ type_box.on('submit', function(line) {
             }
             message = leaveGroup(name, content[1]);
             break;
+        case 'members':
+            if(content.length !== 2) {
+                msg_box.pushLine('Syntax : members;group');
+                break;
+            }
+            message = membersGroup(name, content[1], true);
+            break;
         case 'bg':
             if (content.length !== 3) {
                 msg_box.pushLine('Syntax : bg;group;msg');
                 break;
             }
             message = broadcastGroup(name, content[1], content[2])
+            break;
+        case 'admin':
+            if (content.length !== 3) {
+                msg_box.pushLine('Syntax : admin;group;member');
+                break;
+            }
+            message = admin(name, content[1], content[2]);
             break;
         default:
             msg_box.pushLine('Command does not exist');

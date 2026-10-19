@@ -1,7 +1,7 @@
 const { ACTIONS } = require('../constants');
 
 function hello(name) {
-    return {sender: name,action: ACTIONS.CLIENT_HELLO};
+    return {sender: name, action: ACTIONS.CLIENT_HELLO};
 }
 
 function send(name, dest, message) {
@@ -12,8 +12,8 @@ function broadcast(name, message) {
     return {sender: name, msg: message, action: ACTIONS.CLIENT_BROADCAST};
 }
 
-function listClients(name) {
-    return {sender: name, action: ACTIONS.CLIENT_LIST_CLIENTS};
+function listClients(name, cmd) {
+    return {sender: name, cmd: cmd, action: ACTIONS.CLIENT_LIST_CLIENTS};
 }
 
 function quit(name) {
@@ -24,6 +24,10 @@ function createGroup(group) {
     return {group: group, action: ACTIONS.CLIENT_GCREATE};
 }
 
+function listGroups(name) {
+    return {sender: name, action: ACTIONS.CLIENT_GLIST};
+}
+
 function joinGroup(name, group) {
     return {sender: name, group: group, action: ACTIONS.CLIENT_GJOIN};
 }
@@ -32,20 +36,16 @@ function leaveGroup(name, group) {
     return {sender: name, group: group, action: ACTIONS.CLIENT_GLEAVE};
 }
 
+function membersGroup(name, group, cmd) {
+    return {sender: name, group: group, cmd: cmd, action: ACTIONS.CLIENT_GMEMBERS};
+}
+
 function broadcastGroup(name, group, message) {
     return {sender: name, group: group, msg: message, action: ACTIONS.CLIENT_GBROADCAST};
 }
 
-function membersGroup(name, group) {
-    return {sender: name, group: group, action: ACTIONS.CLIENT_GMEMBERS};
-}
-
 function messagesGroup(name, group) {
     return {sender: name, group: group, action: ACTIONS.CLIENT_GMSGS};
-}
-
-function listGroups(name) {
-    return {sender: name, action: ACTIONS.CLIENT_GLIST};
 }
 
 function inviteGroup(name, group, dest) {
@@ -68,6 +68,10 @@ function statesGroup(name, group) {
     return {sender: name, group: group, action: ACTIONS.CLIENT_GSTATES};
 }
 
+function admin(name, group, member) {
+    return {sender: name, group: group, member: member, action: ACTIONS.CLIENT_ADMIN};
+}
+
 module.exports = {
     hello,
     send,
@@ -85,5 +89,6 @@ module.exports = {
     kickGroup,
     banGroup,
     unbanGroup,
-    statesGroup
+    statesGroup,
+    admin
 };

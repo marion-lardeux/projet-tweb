@@ -4,16 +4,16 @@ function serverHello(name) {
     return {sender: name, action: ACTIONS.SERVER_HELLO, msg: `Welcome ${name}`};
 }
 
-function serverSend(sender, message) {
-    return {sender: sender, action: ACTIONS.SERVER_SEND, msg: message};
+function serverSend(sender, dest, message) {
+    return {sender: sender, dest: dest, action: ACTIONS.SERVER_SEND, msg: message};
 }
 
 function serverBroadcast(sender, message) {
     return {sender: sender, action: ACTIONS.SERVER_BROADCAST, msg: message};
 }
 
-function serverListClients(clients) {
-    return {action: ACTIONS.SERVER_LIST_CLIENTS, clients: clients};
+function serverListClients(clients, cmd) {
+    return {clients: clients, cmd: cmd, action: ACTIONS.SERVER_LIST_CLIENTS};
 }
 
 function serverQuit(name) {
@@ -36,28 +36,28 @@ function serverCreateGroup(group) {
     return {group: group, action: ACTIONS.SERVER_GCREATE, msg: `Group ${group} was created.`};
 }
 
+function serverListGroups(groups) {
+    return {groups: groups, action: ACTIONS.SERVER_GLIST};
+}
+
 function serverJoinGroup(name, group) {
-    return {sender: name, group: group, action: ACTIONS.SERVER_GJOIN, msg: `Joined group ${group}.`};
+    return {sender: name, group: group, action: ACTIONS.SERVER_GJOIN};
 }
 
 function serverLeaveGroup(name, group) {
-    return {sender: name, group: group, action: ACTIONS.SERVER_GLEAVE, msg: `Left group ${group}.`};
+    return {sender: name, group: group, action: ACTIONS.SERVER_GLEAVE};
+}
+
+function serverMembersGroup(group, members, cmd) {
+    return {group: group, members: members, cmd: cmd, action: ACTIONS.SERVER_GMEMBERS};
 }
 
 function serverBroadcastGroup(name, group, message) {
-    return {group: group, msg: message, action: ACTIONS.SERVER_GBROADCAST};
-}
-
-function serverMembersGroup(group, members) {
-    return {action: ACTIONS.SERVER_GMEMBERS, members: members};
+    return {sender: name, group: group, msg: message, action: ACTIONS.SERVER_GBROADCAST};
 }
 
 function serverMessagesGroup(name, group) {
     return {sender: name, group: group, action: ACTIONS.SERVER_GMSGS};
-}
-
-function serverListGroups(groups) {
-    return {action: ACTIONS.SERVER_GLIST, groups: groups};
 }
 
 function serverInviteGroup(name, group, dest) {
@@ -80,6 +80,10 @@ function serverStatesGroup(name, group) {
     return {sender: name, group: group, action: ACTIONS.SERVER_GSTATES};
 }
 
+function serverAdmin(name, group, member) {
+    return {sender: name, group: group, member: member, ACTION: ACTIONS.SERVER_ADMIN, msg: `${name} has added ${member} to the admin members.`};
+}
+
 module.exports = {
     serverHello,
     serverSend,
@@ -100,5 +104,6 @@ module.exports = {
     serverKickGroup,
     serverBanGroup,
     serverUnbanGroup,
-    serverStatesGroup
+    serverStatesGroup,
+    serverAdmin
 };

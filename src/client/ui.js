@@ -43,7 +43,7 @@ const group_users_box = blessed.box({
     right: 0,
     width: '25%',
     height: '42.5%',
-    content: '{bold}Group Members :{/bold}\n(Aucun groupe actif)',
+    content: '{bold}Group Members :{/bold}\n(No active group)',
     tags: true,
     border: {type: 'line'},
     style: {fg: 'white', bg: '#1a052d', border: {fg: '#471075'}}

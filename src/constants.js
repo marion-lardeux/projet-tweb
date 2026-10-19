@@ -19,6 +19,7 @@ const ACTIONS = {
     CLIENT_GBAN: 'client-ban-group',
     CLIENT_GUNBAN: 'client-unban-group',
     CLIENT_GSTATES: 'client-states-group',
+    CLIENT_ADMIN: 'client-admin',
 
     SERVER_HELLO: 'server-hello',
     SERVER_SEND: 'server-send',
@@ -38,6 +39,7 @@ const ACTIONS = {
     SERVER_GBAN: 'server-ban-group',
     SERVER_GUNBAN: 'server-unban-group',
     SERVER_GSTATES: 'server-states-group',
+    SERVER_ADMIN: 'server-admin',
 
     SERVER_USER_CONNECTED: 'server-user-connected',
     SERVER_USER_DISCONNECTED: 'server-user-disconnected',
