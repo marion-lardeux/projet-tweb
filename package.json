@@ -7,8 +7,10 @@
     "client": "node src/client/client.js"
   },
   "dependencies": {
+    "bcrypt": "^6.0.0",
     "blessed": "^0.1.81",
     "debug": "^4.4.3",
+    "sqlite3": "^6.0.1",
     "yargs": "17.7.2"
   }
 }

@@ -1,11 +1,12 @@
 const net = require('net');
 
-const {DEFAULT_HOST, DEFAULT_PORT, ACTIONS} = require('../constants');
+const {DEFAULT_HOST, DEFAULT_PORT, SERVER_ACTIONS} = require('../common/constants');
 const {screen, msg_box, global_users_box, group_users_box, type_box} = require('./ui');
-const {hello, send, broadcast, listClients, quit, createGroup, listGroups, joinGroup, leaveGroup, broadcastGroup, membersGroup, admin,
-        messagesGroup, inviteGroup, kickGroup, banGroup, unbanGroup, statesGroup} = require('./commands');
-const {encode, createParser} = require('../protocol');
-const {logaction} = require('../debug');
+const {clientHello, clientSend, clientBroadcast, clientListClients, clientQuit, clientCreateGroup, clientListGroups,
+       clientJoinGroup, clientLeaveGroup, clientMembersGroup, clientBroadcastGroup, clientMessagesGroup,
+       clientInviteGroup, clientKickGroup, clientBanGroup, clientUnbanGroup, clientStatesGroup, clientAdminGroup} = require('./commands');
+const {encode, createParser} = require('../common/protocol');
+const {logaction} = require('../common/debug');
 
 const argv = require('yargs')(process.argv.slice(2)).argv;
 var client = new net.Socket();
@@ -38,24 +39,24 @@ function describeState(s) {
 function showHelp() {
     msg_box.pushLine('');
     msg_box.pushLine('Available commands :');
-    msg_box.pushLine('  hello               Introduce new user to the server');
-    msg_box.pushLine('  s;dest;msg          Send a private message to a user');
-    msg_box.pushLine('  b;msg               Broadcast a message to all users');
-    msg_box.pushLine('  ls;                 Display a list of connected users');
-    msg_box.pushLine('  cg;group            Create a new group');
-    msg_box.pushLine('  groups;             Display a list of active groups');
-    msg_box.pushLine('  j;group             Join a group');
-    msg_box.pushLine('  leave;group         Leave a group');
-    msg_box.pushLine('  members;group       Display a list of group members');
-    msg_box.pushLine('  messages;group      Display the messages history of a group');
-    msg_box.pushLine('  states;group        Display the events history of a group');
-    msg_box.pushLine('  invite;group;dest   Invite a user to a group');
-    msg_box.pushLine('  admin;group;member  [Admin] Give admin rights to a group member');
+    msg_box.pushLine('  hello                   Introduce new user to the server');
+    msg_box.pushLine('  s;dest;msg              Send a private message to a user');
+    msg_box.pushLine('  b;msg                   Broadcast a message to all users');
+    msg_box.pushLine('  ls;                     Display a list of connected users');
+    msg_box.pushLine('  cg;group                Create a new group');
+    msg_box.pushLine('  groups;                 Display a list of active groups');
+    msg_box.pushLine('  j;group                 Join a group');
+    msg_box.pushLine('  leave;group             Leave a group');
+    msg_box.pushLine('  members;group           Display a list of group members');
+    msg_box.pushLine('  messages;group          Display the messages history of a group');
+    msg_box.pushLine('  states;group            Display the events history of a group');
+    msg_box.pushLine('  invite;group;dest       Invite a user to a group');
+    msg_box.pushLine('  admin;group;dest        [Admin] Give admin rights to a group member');
     msg_box.pushLine('  kick;group;dest;reason  [Admin] Kick a member from a group');
     msg_box.pushLine('  ban;group;dest;reason   [Admin] Ban a user from a group');
-    msg_box.pushLine('  unban;group;dest    [Admin] Lift the ban of a user');
-    msg_box.pushLine('  q;                  Quit');
-    msg_box.pushLine('  help                Display help');
+    msg_box.pushLine('  unban;group;dest        [Admin] Lift the ban of a user');
+    msg_box.pushLine('  q;                      Quit');
+    msg_box.pushLine('  help                    Display help');
     msg_box.pushLine('');
     screen.render();
 }
@@ -70,13 +71,13 @@ client.on('data', createParser(
         if (message.msg) {
             const cleanMsg = message.msg.replace(/\r?\n/g, '\n');
             const lines = cleanMsg.split('\n');
-            if (message.action === ACTIONS.SERVER_SEND) {
+            if (message.action === SERVER_ACTIONS.SEND) {
                 lines.forEach(line => {msg_box.pushLine(`{cyan-fg}[Private]\n${message.sender} -> ${message.dest} : ${line}{/cyan-fg}`);});
             }
-            else if (message.action === ACTIONS.SERVER_BROADCAST) {
+            else if (message.action === SERVER_ACTIONS.BROADCAST) {
                 lines.forEach(line => {msg_box.pushLine(`{yellow-fg}[Broadcast]\n${message.sender} : ${line}{/yellow-fg}`);});
             }
-            else if (message.action === ACTIONS.SERVER_GBROADCAST) {
+            else if (message.action === SERVER_ACTIONS.GBROADCAST) {
                 lines.forEach(line => {msg_box.pushLine(`{blue-fg}[${message.group}]\n${message.sender} : ${line}{/blue-fg}`);});
             }
             else {
@@ -84,13 +85,38 @@ client.on('data', createParser(
             }
             msg_box.setScrollPerc(100);
         }
-        if (message.action === ACTIONS.SERVER_LIST_CLIENTS) {
+        if (message.action === SERVER_ACTIONS.HELLO) {
+            msg_box.pushLine(`Welcome ${message.sender}`);
+        }
+        if (message.action === SERVER_ACTIONS.USER_CONNECTED) {
+            msg_box.pushLine(`{green-fg}>>> ${message.sender} has joined the chat.{/green-fg}`);
+        }
+        if (message.action === SERVER_ACTIONS.QUIT) {
+            msg_box.pushLine(`Farewell ${message.sender}`);
+            process.exit(0);
+        }
+        if (message.action === SERVER_ACTIONS.USER_DISCONNECTED) {
+            msg_box.pushLine(`{red-fg}<<< ${message.sender} has left the chat.{/red-fg}`);
+        }
+        if (message.action === SERVER_ACTIONS.LIST_CLIENTS) {
             if (message.cmd) {
                 msg_box.pushLine('Connected users : ' + message.clients.join(', '));
             }
             global_users_box.setContent('{bold}Global Users :{/bold}\n' + message.clients.join('\n'));
         }
-        if (message.action === ACTIONS.SERVER_GMEMBERS) {
+        if (message.action === SERVER_ACTIONS.GCREATE) {
+            msg_box.pushLine(`Group ${message.group} was created.`);
+        }
+        if (message.action === SERVER_ACTIONS.GLIST) {
+            msg_box.pushLine('Active groups : ' + message.groups.join(', '));
+        }
+        if (message.action === SERVER_ACTIONS.GJOIN) {
+            msg_box.pushLine(`{green-fg}>>> ${message.sender} has joined group ${message.group}.{/green-fg}`);
+        }
+        if (message.action === SERVER_ACTIONS.GLEAVE) {
+            msg_box.pushLine(`{red-fg}<<< ${message.sender} has left the group ${message.group}.{/red-fg}`);
+        }
+        if (message.action === SERVER_ACTIONS.GMEMBERS) {
             currentGroup = message.group || null;
             if (message.group) {
                 if (message.cmd) {
@@ -103,10 +129,7 @@ client.on('data', createParser(
                 group_users_box.setContent('{bold}Group Members :{/bold}\n(No active group)');
             }
         }
-        if (message.action === ACTIONS.SERVER_GLIST) {
-            msg_box.pushLine('Active groups : ' + message.groups.join(', '));
-        }
-        if (message.action === ACTIONS.SERVER_GMSGS) {
+        if (message.action === SERVER_ACTIONS.GMSGS) {
             msg_box.pushLine(`{blue-fg}--- Messages of [${message.group}] ---{/blue-fg}`);
             if (message.messages.length === 0) {
                 msg_box.pushLine('(no messages)');
@@ -116,14 +139,14 @@ client.on('data', createParser(
             });
             msg_box.setScrollPerc(100);
         }
-        if (message.action === ACTIONS.SERVER_GSTATES) {
+        if (message.action === SERVER_ACTIONS.GSTATES) {
             msg_box.pushLine(`{magenta-fg}--- Events of [${message.group}] ---{/magenta-fg}`);
             message.states.forEach(s => {
                 msg_box.pushLine(`{magenta-fg}${new Date(s.date).toLocaleTimeString()} ${describeState(s)}{/magenta-fg}`);
             });
             msg_box.setScrollPerc(100);
         }
-        if (message.action === ACTIONS.SERVER_GINVITE) {
+        if (message.action === SERVER_ACTIONS.GINVITE) {
             if (message.dest === name) {
                 msg_box.pushLine(`{green-fg}>>> ${message.sender} invited you to group ${message.group}. Use j;${message.group} to join.{/green-fg}`);
             }
@@ -131,7 +154,7 @@ client.on('data', createParser(
                 msg_box.pushLine(`{green-fg}>>> You invited ${message.dest} to group ${message.group}.{/green-fg}`);
             }
         }
-        if (message.action === ACTIONS.SERVER_GKICK) {
+        if (message.action === SERVER_ACTIONS.GKICK) {
             const why = message.reason ? ` (${message.reason})` : '';
             if (message.dest === name) {
                 msg_box.pushLine(`{red-fg}<<< You were kicked from group ${message.group} by ${message.sender}${why}.{/red-fg}`);
@@ -144,7 +167,7 @@ client.on('data', createParser(
                 msg_box.pushLine(`{red-fg}<<< ${message.dest} was kicked from group ${message.group} by ${message.sender}${why}.{/red-fg}`);
             }
         }
-        if (message.action === ACTIONS.SERVER_GBAN) {
+        if (message.action === SERVER_ACTIONS.GBAN) {
             const why = message.reason ? ` (${message.reason})` : '';
             if (message.dest === name) {
                 msg_box.pushLine(`{red-fg}<<< You were banned from group ${message.group} by ${message.sender}${why}.{/red-fg}`);
@@ -157,7 +180,7 @@ client.on('data', createParser(
                 msg_box.pushLine(`{red-fg}<<< ${message.dest} was banned from group ${message.group} by ${message.sender}${why}.{/red-fg}`);
             }
         }
-        if (message.action === ACTIONS.SERVER_GUNBAN) {
+        if (message.action === SERVER_ACTIONS.GUNBAN) {
             if (message.dest === name) {
                 msg_box.pushLine(`{green-fg}>>> You were unbanned from group ${message.group} by ${message.sender}.{/green-fg}`);
             }
@@ -165,22 +188,10 @@ client.on('data', createParser(
                 msg_box.pushLine(`{green-fg}>>> ${message.dest} was unbanned from group ${message.group} by ${message.sender}.{/green-fg}`);
             }
         }
-        if (message.action === ACTIONS.SERVER_USER_CONNECTED) {
-            msg_box.pushLine(`{green-fg}>>> ${message.sender} has joined the chat.{/green-fg}`);
-        }
-        if (message.action === ACTIONS.SERVER_USER_DISCONNECTED) {
-            msg_box.pushLine(`{red-fg}<<< ${message.sender} has left the chat.{/red-fg}`);
-        }
-        if (message.action === ACTIONS.SERVER_GJOIN) {
-            msg_box.pushLine(`{green-fg}>>> ${message.sender} has joined group ${message.group}.{/green-fg}`);
-        }
-        if (message.action === ACTIONS.SERVER_GLEAVE) {
-            msg_box.pushLine(`{red-fg}<<< ${message.sender} has left the group ${message.group}.{/red-fg}`);
+        if (message.action === SERVER_ACTIONS.GADMIN) {
+            msg_box.pushLine(`{green-fg}>>> ${message.sender} has added ${message.dest} to the admin members.{/green-fg}`);
         }
         logaction(message.action);
-        if (message.action === ACTIONS.SERVER_QUIT) {
-            process.exit(0);
-        }
         screen.render();
     }, 
     function() {
@@ -217,126 +228,126 @@ type_box.on('submit', function(line) {
                 msg_box.pushLine('Syntax : hello');
                 break; 
             }
-            message = hello(name);
+            message = clientHello(name);
             break;
         case 's' : 
             if (content.length !== 3) {
                 msg_box.pushLine('Syntax : s;dest;message');
                 break; 
             }
-            message = send(name, content[1], content[2]);
+            message = clientSend(name, content[1], content[2]);
             break; 
         case 'b':
             if (content.length !== 2) {
                 msg_box.pushLine('Syntax : b;message');
                 break;
             }
-            message = broadcast(name, content[1]);
+            message = clientBroadcast(name, content[1]);
             break;
         case 'ls' : 
             if (content.length !== 2 || content[1] !== '') {
                 msg_box.pushLine('Syntax : ls;');
                 break;
             }
-            message = listClients(name, true);
+            message = clientListClients(name, true);
             break;
         case 'q':
             if (content.length !== 2 || content[1] !== '') {
                 msg_box.pushLine('Syntax : q;');
                 break;
             }
-            message = quit(name);
+            message = clientQuit(name);
             break;
         case 'cg':
             if (content.length !== 2) {
                 msg_box.pushLine('Syntax : cg;group');
                 break;
             }
-            message = createGroup(name, content[1]);
+            message = clientCreateGroup(name, content[1]);
             break;
         case 'groups':
             if(content.length !== 2 || content[1] !== '') {
                 msg_box.pushLine('Syntax : groups;');
                 break;
             }
-            message = listGroups(name, true);
+            message = clientListGroups(name, true);
             break;
         case 'j':
             if (content.length !== 2) {
                 msg_box.pushLine('Syntax : j;group');
                 break;
             }
-            message = joinGroup(name, content[1]);
+            message = clientJoinGroup(name, content[1]);
             break;
         case 'leave':
             if (content.length !== 2) {
                 msg_box.pushLine('Syntax : leave;group');
                 break;
             }
-            message = leaveGroup(name, content[1]);
+            message = clientLeaveGroup(name, content[1]);
             break;
         case 'members':
             if(content.length !== 2) {
                 msg_box.pushLine('Syntax : members;group');
                 break;
             }
-            message = membersGroup(name, content[1], true);
+            message = clientMembersGroup(name, content[1], true);
             break;
         case 'bg':
             if (content.length !== 3) {
                 msg_box.pushLine('Syntax : bg;group;msg');
                 break;
             }
-            message = broadcastGroup(name, content[1], content[2])
+            message = clientBroadcastGroup(name, content[1], content[2])
             break;
         case 'messages':
             if (content.length !== 2) {
                 msg_box.pushLine('Syntax : messages;group');
                 break;
             }
-            message = messagesGroup(name, content[1]);
+            message = clientMessagesGroup(name, content[1]);
             break;
         case 'states':
             if (content.length !== 2) {
                 msg_box.pushLine('Syntax : states;group');
                 break;
             }
-            message = statesGroup(name, content[1]);
+            message = clientStatesGroup(name, content[1]);
             break;
         case 'invite':
             if (content.length !== 3) {
                 msg_box.pushLine('Syntax : invite;group;dest');
                 break;
             }
-            message = inviteGroup(name, content[1], content[2]);
+            message = clientInviteGroup(name, content[1], content[2]);
             break;
         case 'kick':
             if (content.length < 4) {
                 msg_box.pushLine('Syntax : kick;group;dest;reason');
                 break;
             }
-            message = kickGroup(name, content[1], content[2], content.slice(3).join(';'));
+            message = clientKickGroup(name, content[1], content[2], content.slice(3).join(';'));
             break;
         case 'ban':
             if (content.length < 4) {
                 msg_box.pushLine('Syntax : ban;group;dest;reason');
                 break;
             }
-            message = banGroup(name, content[1], content[2], content.slice(3).join(';'));
+            message = clientBanGroup(name, content[1], content[2], content.slice(3).join(';'));
             break;
         case 'unban':
             if (content.length !== 3) {
                 msg_box.pushLine('Syntax : unban;group;dest');
                 break;
             }
-            message = unbanGroup(name, content[1], content[2]);
+            message = clientUnbanGroup(name, content[1], content[2]);
             break;
         case 'admin':
             if (content.length !== 3) {
                 msg_box.pushLine('Syntax : admin;group;member');
                 break;
             }
-            message = admin(name, content[1], content[2]);
+            message = clientAdminGroup(name, content[1], content[2]);
             break;
         default:
             msg_box.pushLine('Command does not exist');
