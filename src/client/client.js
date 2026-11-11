@@ -4,7 +4,7 @@ const {DEFAULT_HOST, DEFAULT_PORT, SERVER_ACTIONS} = require('../common/constant
 const {screen, msg_box, global_users_box, group_users_box, type_box} = require('./ui');
 const {clientHello, clientSend, clientBroadcast, clientListClients, clientQuit, clientCreateGroup, clientListGroups,
        clientJoinGroup, clientLeaveGroup, clientMembersGroup, clientBroadcastGroup, clientMessagesGroup,
-       clientInviteGroup, clientKickGroup, clientBanGroup, clientUnbanGroup, clientStatesGroup, clientAdminGroup} = require('./commands');
+       clientInviteGroup, clientKickGroup, clientBanGroup, clientUnbanGroup, clientStatesGroup, clientAdminGroup, clientRegister, clientAuth} = require('./commands');
 const {encode, createParser} = require('../common/protocol');
 const {logaction} = require('../common/debug');
 
@@ -15,9 +15,11 @@ let currentGroup = null;
 const host = process.env.HOST || DEFAULT_HOST;
 const port = process.env.PORT || DEFAULT_PORT;
 const name = argv.name;
+const password = argv.password !== undefined ? String(argv.password) : process.env.CHAT_PASSWORD;
+const wantsRegister = argv.register === true;
 
-if(!name) {
-    console.log('Name is not specified in connection, aborting...');
+if(!name || !password) {
+    console.log('Usage : node src/client/client.js --name <name> --password <password> [--register]');
     process.exit(1);
     return;
 }
@@ -64,6 +66,8 @@ function showHelp() {
 client.connect(port, host, function() {
     msg_box.pushLine('{green-fg}Connected{/green-fg}');
     screen.render();
+    const first = wantsRegister ? clientRegister(name, password) : clientAuth(name, password);
+    client.write(encode(first));
 });
 
 client.on('data', createParser(
@@ -84,6 +88,21 @@ client.on('data', createParser(
                 lines.forEach(line => {msg_box.pushLine(line);});
             }
             msg_box.setScrollPerc(100);
+        }
+        if (message.action === SERVER_ACTIONS.AUTH_RESULT) {
+            if (wantsRegister && message.ok) {
+                msg_box.pushLine('{green-fg}Account created. Restart without --register to log in.{/green-fg}');
+                screen.render();
+                setTimeout(() => process.exit(0), 1500);
+            }
+              else if (message.ok) {
+                client.write(encode(clientHello(name)));
+            }
+            else if (!message.ok) {
+                msg_box.pushLine(`{red-fg}Authentication failed (${message.code}){/red-fg}`);
+                screen.render();
+                setTimeout(() => process.exit(1), 1500);
+            }
         }
         if (message.action === SERVER_ACTIONS.HELLO) {
             msg_box.pushLine(`Welcome ${message.sender}`);

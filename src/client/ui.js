@@ -3,7 +3,8 @@ const blessed = require('blessed');
 const screen = blessed.screen({
     smartCSR: true,
     mouse: true,
-    title: 'Chat Terminal TWeb'
+    title: 'Chat Terminal TWeb', 
+    ignoreLocked: ['C-c']
 });
 
 screen.key(['escape', 'C-c'], function(ch, key) {

@@ -1,14 +1,18 @@
 const net = require('net');
 
-const {DEFAULT_HOST, DEFAULT_PORT, CLIENT_ACTIONS} = require('../common/constants');
+const {DEFAULT_HOST, DEFAULT_PORT, CLIENT_ACTIONS, SESSION_STATES} = require('../common/constants');
 const {encode, createParser} = require('../common/protocol');
 const {serverHello, serverSend, serverBroadcast, serverListClients, serverQuit, serverError, serverUserConnected, serverUserDisconnected,
        serverCreateGroup, serverListGroups, serverJoinGroup, serverLeaveGroup, serverMembersGroup, serverBroadcastGroup, serverAdminGroup,
-       serverMessagesGroup, serverInviteGroup, serverKickGroup, serverBanGroup, serverUnbanGroup, serverStatesGroup} = require('./messages');
+       serverMessagesGroup, serverInviteGroup, serverKickGroup, serverBanGroup, serverUnbanGroup, serverStatesGroup, serverAuthResult} = require('./messages');
 const {membersList, removeGroupMember, addState, resolveGroup, pushLimited} = require("./groups");
+const {logaction} = require('../common/debug');
+const {createDatabase} = require('./database');
+const {register, authenticate} = require('./auth');
 
 const users = {};
 const groups = {};
+let db;
 const host = process.env.HOST || DEFAULT_HOST;
 const port = process.env.PORT || DEFAULT_PORT;
 
@@ -38,40 +42,79 @@ function has(obj, key) {
     return Object.prototype.hasOwnProperty.call(obj, key);
 }
 
-function isInitialized(socket) {
-    return socket.name && users[socket.name] === socket;
+function isAuthenticated(socket) {
+    return socket.state === SESSION_STATES.AUTHENTICATED && users[socket.name] === socket;
+}
+
+function markSecure(socket) {
+    socket.state = SESSION_STATES.SECURE;
+}
+
+function clearSession(socket) {
+    socket.name = undefined;
+    socket.userId = null;
+    socket.state = SESSION_STATES.CONNECTED;
+}
+
+async function handleAuth(socket, msg) {
+    if (socket.state === SESSION_STATES.CONNECTED) {
+        return sendError(socket, 'Secure channel required');
+    }
+    if (socket.state === SESSION_STATES.AUTHENTICATED) {
+        return sendError(socket, 'Already authenticated');
+    }
+    if (socket.authInProgress) {
+        return sendError(socket, 'Authentication already in progress');
+    }
+    socket.authInProgress = true;
+    try {
+        if (msg.action === CLIENT_ACTIONS.REGISTER) {
+            const result = await register(db, msg.name, msg.password);
+            return socket.write(encode(serverAuthResult(result.ok, result.code)));
+        }
+
+        const result = await authenticate(db, msg.name, msg.password);
+        if (!result.ok) {
+            return socket.write(encode(serverAuthResult(false, result.code)));
+        }
+        if (socket.destroyed) {
+            return;
+        }
+        if (users[result.name]) {
+            return socket.write(encode(serverAuthResult(false, 'already-connected')));
+        }
+        socket.name = result.name;
+        socket.userId = result.userId;
+        socket.state = SESSION_STATES.AUTHENTICATED;
+        users[socket.name] = socket;
+        socket.write(encode(serverAuthResult(true, 'ok')));
+        broadcast(serverUserConnected(socket.name), socket);
+        broadcast(serverListClients(socket.name, Object.keys(users)));
+    } catch (err) {
+        console.error('Auth error:', err.message);
+        sendError(socket, 'Internal error');
+    } finally {
+        socket.authInProgress = false;
+    }
 }
 
 const server = net.createServer((socket) => {
     console.log('CONNECTED from ' + socket.remoteAddress + ':' + socket.remotePort);
+    clearSession(socket);
+    markSecure(socket);
     socket.on('data', createParser(
         function(msg) {
-            console.log('DATA received from ' + socket.remoteAddress + ':', msg);
-            switch(msg.action) {
-                case CLIENT_ACTIONS.HELLO:
-                    break;
-                default:
-                    if (!isInitialized(socket)) {
-                        return sendError(socket, 'Introductions first...');
-                    }
-                    break;
+            logaction(msg.action + ' from ' + (socket.name || 'anonymous'));
+            if (msg.action === CLIENT_ACTIONS.REGISTER || msg.action === CLIENT_ACTIONS.AUTH) {
+                handleAuth(socket, msg);
+                return;
+            }
+            if (!isAuthenticated(socket)) {
+                return sendError(socket, 'Authentication required');
             }
             switch(msg.action) {
-                case CLIENT_ACTIONS.HELLO:
-                    if (!msg.sender) {
-                        return sendError(socket, 'Syntax : hello');
-                    }
-                    if (socket.name) {
-                        return sendError(socket, 'Client already initialized');
-                    }
-                    if (users[msg.sender]) {
-                        return sendError(socket, 'Name already used');
-                    }
-                    users[msg.sender] = socket;
-                    socket.name = msg.sender;
-                    socket.write(encode(serverHello(msg.sender)))
-                    broadcast(serverUserConnected(msg.sender), socket);
-                    broadcast(serverListClients(socket.name, Object.keys(users)));
+                  case CLIENT_ACTIONS.HELLO:
+                    socket.write(encode(serverHello(socket.name)));
                     break;
 
                 case CLIENT_ACTIONS.SEND:
@@ -321,6 +364,7 @@ const server = net.createServer((socket) => {
 
     socket.on('close', function() {
         if (!socket.name || users[socket.name] !== socket) {
+            clearSession(socket);
             return;
         }
         for (const g in groups) {
@@ -337,24 +381,26 @@ const server = net.createServer((socket) => {
         delete users[socket.name];
         broadcast(serverUserDisconnected(socket.name), socket);
         broadcast(serverListClients(socket.name, Object.keys(users)));
-        broadcast(serverListClients(socket.name, Object.keys(users)));
         console.log('DISCONNECTED : ', socket.name);
+        clearSession(socket);
     });
 
     socket.on('error', function(error) { 
         console.error('Socket error:', error.message); 
+        socket.destroy();
     });
 });
 
-server.listen(port, host, function() {
-    console.log('Server listening on ' + host + ':' + port );
+createDatabase().then((database) => {
+    db = database;
+    server.listen(port, host, function() {
+        console.log('Server listening on ' + host + ':' + port );
+    });
+}).catch((error) => {
+    console.error('Cannot open database:', error.message);
+    process.exit(1);
 });
 
 server.on('error', function(error) {
     console.error('Server error:', error.message); 
 });
-
-module.exports = {
-    sendError,
-    has
-};

@@ -84,6 +84,11 @@ function serverAdminGroup(name, group, dest) {
     return {sender: name, group: group, dest: dest, ACTION: SERVER_ACTIONS.GADMIN};
 }
 
+function serverAuthResult(ok, code) {
+    return {action: SERVER_ACTIONS.AUTH_RESULT, ok: ok, code: code};
+}
+
+
 module.exports = {
     serverHello,
     serverSend,
@@ -105,5 +110,6 @@ module.exports = {
     serverBanGroup,
     serverUnbanGroup,
     serverStatesGroup,
-    serverAdminGroup
+    serverAdminGroup,
+    serverAuthResult
 };

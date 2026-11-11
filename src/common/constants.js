@@ -19,7 +19,9 @@ const CLIENT_ACTIONS = {
     GBAN: 'ban',
     GUNBAN: 'unban',
     GSTATES: 'states',
-    ADMIN: 'client-admin'
+    ADMIN: 'client-admin', 
+    REGISTER: 'register', 
+    AUTH: 'auth'
 };
 
 const SERVER_ACTIONS = {
@@ -43,12 +45,20 @@ const SERVER_ACTIONS = {
     GSTATES: 'server-states-group',
     GADMIN: 'server-admin-group',
     USER_CONNECTED: 'server-user-connected',
-    USER_DISCONNECTED: 'server-user-disconnected'
+    USER_DISCONNECTED: 'server-user-disconnected', 
+    AUTH_RESULT: 'auth-result'
+};
+
+const SESSION_STATES = {
+    CONNECTED: 'connected', 
+    SECURE: 'secure', 
+    AUTHENTICATED: 'authenticated'
 };
 
 module.exports = {
     DEFAULT_HOST,
     DEFAULT_PORT,
     CLIENT_ACTIONS,
-    SERVER_ACTIONS
+    SERVER_ACTIONS,
+    SESSION_STATES
 };

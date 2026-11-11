@@ -72,6 +72,13 @@ function clientAdminGroup(name, group, dest) {
     return {sender: name, group: group, dest: dest, action: CLIENT_ACTIONS.GADMIN};
 }
 
+function clientRegister(name, password) {
+    return {action: CLIENT_ACTIONS.REGISTER, name: name, password: password};
+}
+function clientAuth(name, password) {
+    return {action: CLIENT_ACTIONS.AUTH, name: name, password: password};
+}
+
 module.exports = {
     clientHello,
     clientSend,
@@ -90,5 +97,7 @@ module.exports = {
     clientBanGroup,
     clientUnbanGroup,
     clientStatesGroup,
-    clientAdminGroup
+    clientAdminGroup,
+    clientRegister,
+    clientAuth
 };
