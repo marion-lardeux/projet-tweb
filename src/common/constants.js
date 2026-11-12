@@ -21,7 +21,8 @@ const CLIENT_ACTIONS = {
     GSTATES: 'states',
     ADMIN: 'client-admin', 
     REGISTER: 'register', 
-    AUTH: 'auth'
+    AUTH: 'auth', 
+    HISTORY: 'client-history'
 };
 
 const SERVER_ACTIONS = {
@@ -46,7 +47,8 @@ const SERVER_ACTIONS = {
     GADMIN: 'server-admin-group',
     USER_CONNECTED: 'server-user-connected',
     USER_DISCONNECTED: 'server-user-disconnected', 
-    AUTH_RESULT: 'auth-result'
+    AUTH_RESULT: 'auth-result', 
+    HISTORY: 'server-history'
 };
 
 const SESSION_STATES = {

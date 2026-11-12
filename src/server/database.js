@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const sqlite3 = require('sqlite3');
 
 const DEFAULT_DB_PATH = path.join(__dirname, '..', '..', 'data', 'chat.db');
+const MAX_HISTORY_PER_USER = 200;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
@@ -76,7 +77,9 @@ async function createDatabase(file = process.env.DB_PATH || DEFAULT_DB_PATH) {
 
         async addHistory(userId, kind, body) {
             try {
-                return await run(db, 'INSERT INTO messages (user_id, kind, body) VALUES (?, ?, ?)', [userId, kind, body]);
+                const id = await run(db, 'INSERT INTO messages (user_id, kind, body) VALUES (?, ?, ?)', [userId, kind, body]);
+                await run(db, 'DELETE FROM messages WHERE user_id = ? AND id NOT IN (SELECT id FROM messages WHERE user_id = ? ORDER BY id DESC LIMIT ?)', [userId, userId, MAX_HISTORY_PER_USER]);
+                return id;
             } catch (err) {
                 if (err.code === 'SQLITE_CONSTRAINT') throw new Error('unknown-user');
                 throw err;
@@ -98,4 +101,4 @@ async function createDatabase(file = process.env.DB_PATH || DEFAULT_DB_PATH) {
     };
 }
 
-module.exports = {createDatabase, DEFAULT_DB_PATH};
+module.exports = {createDatabase, DEFAULT_DB_PATH, MAX_HISTORY_PER_USER};

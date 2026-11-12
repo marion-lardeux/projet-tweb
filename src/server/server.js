@@ -4,7 +4,7 @@ const {DEFAULT_HOST, DEFAULT_PORT, CLIENT_ACTIONS, SESSION_STATES} = require('..
 const {encode, createParser} = require('../common/protocol');
 const {serverHello, serverSend, serverBroadcast, serverListClients, serverQuit, serverError, serverUserConnected, serverUserDisconnected,
        serverCreateGroup, serverListGroups, serverJoinGroup, serverLeaveGroup, serverMembersGroup, serverBroadcastGroup, serverAdminGroup,
-       serverMessagesGroup, serverInviteGroup, serverKickGroup, serverBanGroup, serverUnbanGroup, serverStatesGroup, serverAuthResult} = require('./messages');
+       serverMessagesGroup, serverInviteGroup, serverKickGroup, serverBanGroup, serverUnbanGroup, serverStatesGroup, serverAuthResult, serverHistory} = require('./messages');
 const {membersList, removeGroupMember, addState, resolveGroup, pushLimited} = require("./groups");
 const {logaction} = require('../common/debug');
 const {createDatabase} = require('./database');
@@ -13,6 +13,7 @@ const {register, authenticate} = require('./auth');
 const users = {};
 const groups = {};
 let db;
+const HISTORY_LIMIT = 50;
 const host = process.env.HOST || DEFAULT_HOST;
 const port = process.env.PORT || DEFAULT_PORT;
 
@@ -36,6 +37,10 @@ function groupBroadcast(message, members, except = null) {
             users[name].write(data);
         }
     }
+}
+
+function remember(userId, kind, body) {
+    db.addHistory(userId, kind, body).catch((err) => console.error('History error:', err.message));
 }
 
 function has(obj, key) {
@@ -113,8 +118,17 @@ const server = net.createServer((socket) => {
                 return sendError(socket, 'Authentication required');
             }
             switch(msg.action) {
-                  case CLIENT_ACTIONS.HELLO:
+                case CLIENT_ACTIONS.HELLO:
                     socket.write(encode(serverHello(socket.name)));
+                    break;
+
+                case CLIENT_ACTIONS.HISTORY:
+                    db.getHistory(socket.userId, HISTORY_LIMIT)
+                        .then((rows) => socket.write(encode(serverHistory(socket.name, rows))))
+                        .catch((err) => {
+                            console.error('History error:', err.message);
+                            sendError(socket, 'Internal error');
+                        });
                     break;
 
                 case CLIENT_ACTIONS.SEND:
@@ -128,6 +142,10 @@ const server = net.createServer((socket) => {
                     if (msg.dest !== socket.name) {
                         socket.write(encode(serverSend(socket.name, msg.dest, msg.msg)));
                     }
+                    remember(socket.userId, 'private', socket.name + ' -> ' + msg.dest + ' : ' + msg.msg);
+                    if (msg.dest !== socket.name) {
+                        remember(users[msg.dest].userId, 'private', socket.name + ' -> ' + msg.dest + ' : ' + msg.msg);
+                    }
                     break;
 
                 case CLIENT_ACTIONS.BROADCAST:
@@ -135,6 +153,9 @@ const server = net.createServer((socket) => {
                         return sendError(socket, 'Syntax : b;message');
                     }
                     broadcast(serverBroadcast(socket.name, msg.msg));
+                    for (const name in users) {
+                        remember(users[name].userId, 'broadcast', socket.name + ' : ' + msg.msg);
+                    }
                     break;
 
                 case CLIENT_ACTIONS.LIST_CLIENTS:
@@ -234,6 +255,9 @@ const server = net.createServer((socket) => {
                     }
                     pushLimited(groups[msg.group].messages, {sender: socket.name, msg: msg.msg, date: new Date().toISOString()});
                     groupBroadcast(serverBroadcastGroup(socket.name, msg.group, msg.msg), groups[msg.group].members);
+                    for (const name in groups[msg.group].members) {
+                        remember(users[name].userId, 'group', '[' + msg.group + '] ' + socket.name + ' : ' + msg.msg);
+                    }
                     break;
 
                 case CLIENT_ACTIONS.GMSGS: {

@@ -4,7 +4,7 @@ const {DEFAULT_HOST, DEFAULT_PORT, SERVER_ACTIONS} = require('../common/constant
 const {screen, msg_box, global_users_box, group_users_box, type_box} = require('./ui');
 const {clientHello, clientSend, clientBroadcast, clientListClients, clientQuit, clientCreateGroup, clientListGroups,
        clientJoinGroup, clientLeaveGroup, clientMembersGroup, clientBroadcastGroup, clientMessagesGroup,
-       clientInviteGroup, clientKickGroup, clientBanGroup, clientUnbanGroup, clientStatesGroup, clientAdminGroup, clientRegister, clientAuth} = require('./commands');
+       clientInviteGroup, clientKickGroup, clientBanGroup, clientUnbanGroup, clientStatesGroup, clientAdminGroup, clientRegister, clientAuth, clientHistory} = require('./commands');
 const {encode, createParser} = require('../common/protocol');
 const {logaction} = require('../common/debug');
 
@@ -43,6 +43,7 @@ function showHelp() {
     msg_box.pushLine('Available commands :');
     msg_box.pushLine('  hello                   Introduce new user to the server');
     msg_box.pushLine('  s;dest;msg              Send a private message to a user');
+    msg_box.pushLine('  history;                Display your saved message history');
     msg_box.pushLine('  b;msg                   Broadcast a message to all users');
     msg_box.pushLine('  ls;                     Display a list of connected users');
     msg_box.pushLine('  cg;group                Create a new group');
@@ -122,6 +123,16 @@ client.on('data', createParser(
                 msg_box.pushLine('Connected users : ' + message.clients.join(', '));
             }
             global_users_box.setContent('{bold}Global Users :{/bold}\n' + message.clients.join('\n'));
+        }
+        if (message.action === SERVER_ACTIONS.HISTORY) {
+            msg_box.pushLine('{magenta-fg}--- Your history ---{/magenta-fg}');
+            if (message.history.length === 0) {
+                msg_box.pushLine('(empty)');
+            }
+            message.history.forEach(h => {
+                msg_box.pushLine(`{magenta-fg}${h.created_at} [${h.kind}] ${h.body}{/magenta-fg}`);
+            });
+            msg_box.setScrollPerc(100);
         }
         if (message.action === SERVER_ACTIONS.GCREATE) {
             msg_box.pushLine(`Group ${message.group} was created.`);
@@ -248,6 +259,13 @@ type_box.on('submit', function(line) {
                 break; 
             }
             message = clientHello(name);
+            break;
+        case 'history':
+            if (content.length !== 2 || content[1] !== '') {
+                msg_box.pushLine('Syntax : history;');
+                break;
+            }
+            message = clientHistory(name);
             break;
         case 's' : 
             if (content.length !== 3) {

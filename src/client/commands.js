@@ -75,9 +75,15 @@ function clientAdminGroup(name, group, dest) {
 function clientRegister(name, password) {
     return {action: CLIENT_ACTIONS.REGISTER, name: name, password: password};
 }
+
 function clientAuth(name, password) {
     return {action: CLIENT_ACTIONS.AUTH, name: name, password: password};
 }
+
+function clientHistory(name) {
+    return {sender: name, action: CLIENT_ACTIONS.HISTORY};
+}
+
 
 module.exports = {
     clientHello,
@@ -99,5 +105,6 @@ module.exports = {
     clientStatesGroup,
     clientAdminGroup,
     clientRegister,
-    clientAuth
+    clientAuth, 
+    clientHistory
 };

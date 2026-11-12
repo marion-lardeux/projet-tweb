@@ -62,9 +62,24 @@ test('base fichier : les données survivent à une réouverture, la création de
     await db.addHistory(id, 'private', 'salut');
     await db.close();
 
-    db = await createDatabase(file); // second appel : le schéma existe déjà
+    db = await createDatabase(file);
     assert.equal((await db.findUserByName('alice')).id, id);
     assert.deepEqual((await db.getHistory(id)).map((m) => m.body), ['salut']);
     await db.close();
     fs.rmSync(dir, {recursive: true});
+});
+
+test('conservation : seuls les derniers éléments de chaque utilisateur sont gardés', async () => {
+    const {MAX_HISTORY_PER_USER} = require('../src/server/database');
+    const db = await createDatabase(':memory:');
+    const a = await db.createUser('alice', 'h');
+    const b = await db.createUser('bob', 'h');
+    await db.addHistory(b, 'private', 'message-de-bob');
+    for (let i = 1; i <= MAX_HISTORY_PER_USER + 5; i++) await db.addHistory(a, 'private', `m${i}`);
+
+    const hist = await db.getHistory(a, 1000);
+    assert.equal(hist.length, MAX_HISTORY_PER_USER);
+    assert.equal(hist[0].body, 'm6');
+    assert.equal((await db.getHistory(b, 1000)).length, 1);
+    await db.close();
 });

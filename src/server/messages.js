@@ -88,6 +88,10 @@ function serverAuthResult(ok, code) {
     return {action: SERVER_ACTIONS.AUTH_RESULT, ok: ok, code: code};
 }
 
+function serverHistory(name, history) {
+   return {sender: name, history: history, action: SERVER_ACTIONS.HISTORY};
+}
+
 
 module.exports = {
     serverHello,
@@ -111,5 +115,6 @@ module.exports = {
     serverUnbanGroup,
     serverStatesGroup,
     serverAdminGroup,
-    serverAuthResult
+    serverAuthResult, 
+    serverHistory
 };
