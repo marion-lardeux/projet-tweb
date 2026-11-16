@@ -2,7 +2,8 @@ const {encode} = require("../common/protocol");
 const {serverError} = require("./messages");
 
 function sendError(socket, message) {
-    socket.write(encode(serverError(socket.name, message)));
+    const error = serverError(socket.name, message);
+    socket.write(encode(socket.channel ? socket.channel.seal(error) : error));
 }
 
 function has(obj, key) {

@@ -57,6 +57,7 @@ async function createDatabase(file = process.env.DB_PATH || DEFAULT_DB_PATH) {
         const d = new sqlite3.Database(file, (err) => (err ? reject(err) : resolve(d)));
     });
 
+    db.serialize();
     await exec(db, 'PRAGMA foreign_keys = ON;');
     await exec(db, SCHEMA); 
 

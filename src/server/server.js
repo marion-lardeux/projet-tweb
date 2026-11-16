@@ -1,14 +1,15 @@
 const net = require('net');
 
 const {DEFAULT_HOST, DEFAULT_PORT, CLIENT_ACTIONS, SESSION_STATES} = require('../common/constants');
-const {encode, createParser} = require('../common/protocol');
-const {serverHello, serverSend, serverBroadcast, serverListClients, serverQuit, serverError, serverUserConnected, serverUserDisconnected,
-       serverCreateGroup, serverListGroups, serverJoinGroup, serverLeaveGroup, serverMembersGroup, serverBroadcastGroup, serverAdminGroup,
-       serverMessagesGroup, serverInviteGroup, serverKickGroup, serverBanGroup, serverUnbanGroup, serverStatesGroup, serverAuthResult, serverHistory} = require('./messages');
-const {membersList, removeGroupMember, addState, resolveGroup, pushLimited} = require("./groups");
 const {logaction} = require('../common/debug');
 const {createDatabase} = require('./database');
 const {register, authenticate} = require('./auth');
+const {encode, createParser} = require('../common/protocol');
+const {createHandshake, serverKeyMessage, readKeyMessage, deriveKeys, createChannel} = require('../common/crypto');
+const {serverAuthResult, serverHistory, serverHello, serverSend, serverBroadcast, serverListClients, serverQuit, serverError, serverUserConnected, serverUserDisconnected,
+       serverCreateGroup, serverListGroups, serverJoinGroup, serverLeaveGroup, serverMembersGroup, serverBroadcastGroup, serverAdminGroup,
+       serverMessagesGroup, serverInviteGroup, serverKickGroup, serverBanGroup, serverUnbanGroup, serverStatesGroup} = require('./messages');
+const {membersList, removeGroupMember, addState, resolveGroup, pushLimited} = require("./groups");
 
 const users = {};
 const groups = {};
@@ -17,24 +18,29 @@ const HISTORY_LIMIT = 50;
 const host = process.env.HOST || DEFAULT_HOST;
 const port = process.env.PORT || DEFAULT_PORT;
 
-function sendError(socket, message) { 
-    socket.write(encode(serverError(socket.name, message)));
+function send(socket, message) {
+    if (socket.destroyed) {
+        return;
+    }
+    socket.write(encode(socket.channel ? socket.channel.seal(message) : message));
+}
+
+function sendError(socket, message) {
+    send(socket, serverError(socket.name, message));
 }
 
 function broadcast(message, except = null) {
-    const data = encode(message);
     for (const name in users) {
         if (except !== users[name]) {
-            users[name].write(data);
+            send(users[name], message);
         }
     }
 }
 
 function groupBroadcast(message, members, except = null) {
-    const data = encode(message);
     for (const name in users) {
         if (members[name] && except !== users[name]) {
-            users[name].write(data);
+            send(users[name], message);
         }
     }
 }
@@ -58,13 +64,24 @@ function markSecure(socket) {
 function clearSession(socket) {
     socket.name = undefined;
     socket.userId = null;
+    socket.channel = null;
     socket.state = SESSION_STATES.CONNECTED;
 }
 
-async function handleAuth(socket, msg) {
-    if (socket.state === SESSION_STATES.CONNECTED) {
-        return sendError(socket, 'Secure channel required');
+function handleKeyExchange(socket, message) {
+    try {
+        const peer = readKeyMessage(message, 'client-key', 'clientNonce');
+        const handshake = createHandshake();
+        const keys = deriveKeys(handshake, peer.publicKey, peer.nonce, handshake.nonce);
+        socket.write(encode(serverKeyMessage(handshake)));
+        socket.channel = createChannel(keys);
+        markSecure(socket);
+    } catch (err) {
+        socket.end(encode(serverError(undefined, 'Secure channel required')));
     }
+}
+
+async function handleAuth(socket, msg) {
     if (socket.state === SESSION_STATES.AUTHENTICATED) {
         return sendError(socket, 'Already authenticated');
     }
@@ -75,24 +92,24 @@ async function handleAuth(socket, msg) {
     try {
         if (msg.action === CLIENT_ACTIONS.REGISTER) {
             const result = await register(db, msg.name, msg.password);
-            return socket.write(encode(serverAuthResult(result.ok, result.code)));
+            return send(socket, serverAuthResult(result.ok, result.code));
         }
 
         const result = await authenticate(db, msg.name, msg.password);
         if (!result.ok) {
-            return socket.write(encode(serverAuthResult(false, result.code)));
+            return send(socket, serverAuthResult(false, result.code));
         }
         if (socket.destroyed) {
             return;
         }
         if (users[result.name]) {
-            return socket.write(encode(serverAuthResult(false, 'already-connected')));
+            return send(socket, serverAuthResult(false, 'already-connected'));
         }
         socket.name = result.name;
         socket.userId = result.userId;
         socket.state = SESSION_STATES.AUTHENTICATED;
         users[socket.name] = socket;
-        socket.write(encode(serverAuthResult(true, 'ok')));
+        send(socket, serverAuthResult(true, 'ok'));
         broadcast(serverUserConnected(socket.name), socket);
         broadcast(serverListClients(socket.name, Object.keys(users)));
     } catch (err) {
@@ -106,10 +123,19 @@ async function handleAuth(socket, msg) {
 const server = net.createServer((socket) => {
     console.log('CONNECTED from ' + socket.remoteAddress + ':' + socket.remotePort);
     clearSession(socket);
-    markSecure(socket);
     socket.on('data', createParser(
-        function(msg) {
+        function(received) {
+            if (socket.state === SESSION_STATES.CONNECTED) {
+                return handleKeyExchange(socket, received);
+            }
+            let msg;
+            try {
+                msg = socket.channel.open(received);
+            } catch (err) {
+                return socket.destroy();
+            }
             logaction(msg.action + ' from ' + (socket.name || 'anonymous'));
+
             if (msg.action === CLIENT_ACTIONS.REGISTER || msg.action === CLIENT_ACTIONS.AUTH) {
                 handleAuth(socket, msg);
                 return;
@@ -119,12 +145,12 @@ const server = net.createServer((socket) => {
             }
             switch(msg.action) {
                 case CLIENT_ACTIONS.HELLO:
-                    socket.write(encode(serverHello(socket.name)));
+                    send(socket, serverHello(socket.name));
                     break;
 
                 case CLIENT_ACTIONS.HISTORY:
                     db.getHistory(socket.userId, HISTORY_LIMIT)
-                        .then((rows) => socket.write(encode(serverHistory(socket.name, rows))))
+                        .then((rows) => send(socket, serverHistory(socket.name, rows)))
                         .catch((err) => {
                             console.error('History error:', err.message);
                             sendError(socket, 'Internal error');
@@ -138,9 +164,9 @@ const server = net.createServer((socket) => {
                     if (!users[msg.dest]) {
                         return sendError(socket, 'User not found');
                     }
-                    users[msg.dest].write(encode(serverSend(socket.name, msg.dest, msg.msg)));
+                    send(users[msg.dest], serverSend(socket.name, msg.dest, msg.msg));
                     if (msg.dest !== socket.name) {
-                        socket.write(encode(serverSend(socket.name, msg.dest, msg.msg)));
+                        send(socket, serverSend(socket.name, msg.dest, msg.msg));
                     }
                     remember(socket.userId, 'private', socket.name + ' -> ' + msg.dest + ' : ' + msg.msg);
                     if (msg.dest !== socket.name) {
@@ -159,11 +185,11 @@ const server = net.createServer((socket) => {
                     break;
 
                 case CLIENT_ACTIONS.LIST_CLIENTS:
-                    socket.write(encode(serverListClients(socket.name, Object.keys(users), msg.cmd)));
+                    send(socket, serverListClients(socket.name, Object.keys(users), msg.cmd));
                     break;
 
                 case CLIENT_ACTIONS.QUIT:
-                    socket.write(encode(serverQuit(socket.name)));
+                    send(socket, serverQuit(socket.name));
                     socket.end();
                     break;
 
@@ -178,12 +204,12 @@ const server = net.createServer((socket) => {
                     groups[msg.group].admins[socket.name] = users[socket.name];
                     groups[msg.group].members[socket.name] = users[socket.name];
                     addState(groups, msg.group, 'create', socket.name);
-                    socket.write(encode(serverCreateGroup(socket.name, msg.group)));
+                    send(socket, serverCreateGroup(socket.name, msg.group));
                     groupBroadcast(serverMembersGroup(socket.name, msg.group, membersList(groups[msg.group].admins, groups[msg.group].members)), groups[msg.group].members);
                     break;
 
                 case CLIENT_ACTIONS.GLIST:
-                    socket.write(encode(serverListGroups(socket.name, Object.keys(groups))));
+                    send(socket, serverListGroups(socket.name, Object.keys(groups)));
                     break;
 
                 case CLIENT_ACTIONS.GJOIN:
@@ -221,8 +247,8 @@ const server = net.createServer((socket) => {
                     }
                     if (removeGroupMember(users, groups, socket.name, msg.group, true)) {
                         addState(groups, msg.group, 'leave', socket.name);
-                        socket.write(encode(serverLeaveGroup(socket.name, msg.group)));
-                        socket.write(encode(serverMembersGroup(socket.name)));
+                        send(socket, serverLeaveGroup(socket.name, msg.group));
+                        send(socket, serverMembersGroup(socket.name));
                         if (groups[msg.group]) {
                             groupBroadcast(serverLeaveGroup(socket.name, msg.group), groups[msg.group].members);
                             groupBroadcast(serverMembersGroup(socket.name, msg.group, membersList(groups[msg.group].admins, groups[msg.group].members)), groups[msg.group].members);
@@ -240,7 +266,7 @@ const server = net.createServer((socket) => {
                     if (!groups[msg.group].members[socket.name]) {
                         return sendError(socket, 'Not a member of this group.');
                     }
-                    socket.write(encode(serverMembersGroup(socket.name, msg.group, membersList(groups[msg.group].admins, groups[msg.group].members), msg.cmd)));
+                    send(socket, serverMembersGroup(socket.name, msg.group, membersList(groups[msg.group].admins, groups[msg.group].members), msg.cmd));
                     break;
 
                 case CLIENT_ACTIONS.GBROADCAST:
@@ -265,7 +291,7 @@ const server = net.createServer((socket) => {
                     if (!group) {
                         return;
                     }
-                    socket.write(encode(serverMessagesGroup(socket.name, msg.group, group.messages)));
+                    send(socket, serverMessagesGroup(socket.name, msg.group, group.messages));
                     break;
                 }
 
@@ -274,7 +300,7 @@ const server = net.createServer((socket) => {
                     if (!group) {
                         return;
                     }
-                    socket.write(encode(serverStatesGroup(socket.name, msg.group, group.states)));
+                    send(socket, serverStatesGroup(socket.name, msg.group, group.states));
                     break;
                 }
 
@@ -296,8 +322,8 @@ const server = net.createServer((socket) => {
                         group.invited[msg.dest] = socket.name;
                     }
                     addState(groups, msg.group, 'invite', socket.name, msg.dest);
-                    socket.write(encode(serverInviteGroup(socket.name, msg.group, msg.dest)));
-                    users[msg.dest].write(encode(serverInviteGroup(socket.name, msg.group, msg.dest)));
+                    send(socket, serverInviteGroup(socket.name, msg.group, msg.dest));
+                    send(users[msg.dest], serverInviteGroup(socket.name, msg.group, msg.dest));
                     break;
                 }
 
@@ -311,7 +337,7 @@ const server = net.createServer((socket) => {
                     }
                     delete group.members[msg.dest];
                     addState(groups, msg.group, 'kick', socket.name, msg.dest, msg.reason);
-                    users[msg.dest].write(encode(serverKickGroup(socket.name, msg.group, msg.dest, msg.reason)));
+                    send(users[msg.dest], serverKickGroup(socket.name, msg.group, msg.dest, msg.reason));
                     groupBroadcast(serverKickGroup(socket.name, msg.group, msg.dest, msg.reason), group.members);
                     groupBroadcast(serverMembersGroup(socket.name, msg.group, membersList(group.admins, group.members)), group.members);
                     break;
@@ -332,7 +358,7 @@ const server = net.createServer((socket) => {
                     delete group.invited[msg.dest];
                     group.banned[msg.dest] = {by: socket.name, reason: msg.reason};
                     addState(groups, msg.group, 'ban', socket.name, msg.dest, msg.reason);
-                    users[msg.dest].write(encode(serverBanGroup(socket.name, msg.group, msg.dest, msg.reason)));
+                    send(users[msg.dest], serverBanGroup(socket.name, msg.group, msg.dest, msg.reason));
                     groupBroadcast(serverBanGroup(socket.name, msg.group, msg.dest, msg.reason), group.members);
                     groupBroadcast(serverMembersGroup(socket.name, msg.group, membersList(group.admins, group.members)), group.members);
                     break;
@@ -350,7 +376,7 @@ const server = net.createServer((socket) => {
                     addState(groups, msg.group, 'unban', socket.name, msg.dest);
                     groupBroadcast(serverUnbanGroup(socket.name, msg.group, msg.dest), group.members);
                     if (has(users, msg.dest)) {
-                        users[msg.dest].write(encode(serverUnbanGroup(socket.name, msg.group, msg.dest)));
+                        send(users[msg.dest], serverUnbanGroup(socket.name, msg.group, msg.dest));
                     }
                     break;
                 }
@@ -372,8 +398,8 @@ const server = net.createServer((socket) => {
                         return sendError(socket, 'User already admin in this group.');
                     }
                     groups[msg.group].admins[msg.dest] = users[msg.dest];
-                    socket.write(encode(serverAdminGroup(socket.name, msg.group, msg.dest)));
-                    users[msg.dest].write(encode(serverAdminGroup(socket.name, msg.group, msg.dest)));
+                    send(socket, serverAdminGroup(socket.name, msg.group, msg.dest));
+                    send(users[msg.dest], serverAdminGroup(socket.name, msg.group, msg.dest));
                     groupBroadcast(serverMembersGroup(socket.name, msg.group, membersList(groups[msg.group].admins, groups[msg.group].members)), groups[msg.group].members);
                     break;
 
@@ -382,7 +408,7 @@ const server = net.createServer((socket) => {
             }
         },
         function() {
-            sendError(socket, 'Invalid JSON message');
+            socket.destroy();
         }
     ));
 
@@ -410,7 +436,7 @@ const server = net.createServer((socket) => {
     });
 
     socket.on('error', function(error) { 
-        console.error('Socket error:', error.message); 
+        console.error('Socket error:', error.message);
         socket.destroy();
     });
 });
@@ -428,3 +454,8 @@ createDatabase().then((database) => {
 server.on('error', function(error) {
     console.error('Server error:', error.message); 
 });
+
+module.exports = {
+    sendError,
+    has
+};

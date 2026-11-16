@@ -2,15 +2,18 @@ const net = require('net');
 
 const {DEFAULT_HOST, DEFAULT_PORT, SERVER_ACTIONS} = require('../common/constants');
 const {screen, msg_box, global_users_box, group_users_box, type_box} = require('./ui');
-const {clientHello, clientSend, clientBroadcast, clientListClients, clientQuit, clientCreateGroup, clientListGroups,
+const {clientHistory, clientHello, clientRegister, clientAuth, clientSend, clientBroadcast, clientListClients, clientQuit, clientCreateGroup, clientListGroups,
        clientJoinGroup, clientLeaveGroup, clientMembersGroup, clientBroadcastGroup, clientMessagesGroup,
-       clientInviteGroup, clientKickGroup, clientBanGroup, clientUnbanGroup, clientStatesGroup, clientAdminGroup, clientRegister, clientAuth, clientHistory} = require('./commands');
+       clientInviteGroup, clientKickGroup, clientBanGroup, clientUnbanGroup, clientStatesGroup, clientAdminGroup} = require('./commands');
 const {encode, createParser} = require('../common/protocol');
+const {createHandshake, clientKeyMessage, readKeyMessage, deriveKeys, createChannel} = require('../common/crypto');
 const {logaction} = require('../common/debug');
 
 const argv = require('yargs')(process.argv.slice(2)).argv;
 var client = new net.Socket();
 let currentGroup = null;
+let channel = null;
+const handshake = createHandshake();
 
 const host = process.env.HOST || DEFAULT_HOST;
 const port = process.env.PORT || DEFAULT_PORT;
@@ -41,7 +44,6 @@ function describeState(s) {
 function showHelp() {
     msg_box.pushLine('');
     msg_box.pushLine('Available commands :');
-    msg_box.pushLine('  hello                   Introduce new user to the server');
     msg_box.pushLine('  s;dest;msg              Send a private message to a user');
     msg_box.pushLine('  history;                Display your saved message history');
     msg_box.pushLine('  b;msg                   Broadcast a message to all users');
@@ -64,15 +66,40 @@ function showHelp() {
     screen.render();
 }
 
+function send(message) {
+    client.write(encode(channel ? channel.seal(message) : message));
+}
+
 client.connect(port, host, function() {
     msg_box.pushLine('{green-fg}Connected{/green-fg}');
     screen.render();
-    const first = wantsRegister ? clientRegister(name, password) : clientAuth(name, password);
-    client.write(encode(first));
+    client.write(encode(clientKeyMessage(handshake)));
 });
 
 client.on('data', createParser(
-    function(message) {
+    function(received) {
+        let message = received;
+        if (!channel) {
+            try {
+                const peer = readKeyMessage(received, 'server-key', 'serverNonce');
+                channel = createChannel(deriveKeys(handshake, peer.publicKey, handshake.nonce, peer.nonce));
+            } catch (err) {
+                msg_box.pushLine('{red-fg}Secure channel could not be established{/red-fg}');
+                screen.render();
+                setTimeout(() => process.exit(1), 1500);
+                return;
+            }
+            send(wantsRegister ? clientRegister(name, password) : clientAuth(name, password));
+            return;
+        }
+        try {
+            message = channel.open(received);
+        } catch (err) {
+            msg_box.pushLine('{red-fg}Invalid secure message, closing connection{/red-fg}');
+            screen.render();
+            client.destroy();
+            return;
+        }
         if (message.msg) {
             const cleanMsg = message.msg.replace(/\r?\n/g, '\n');
             const lines = cleanMsg.split('\n');
@@ -96,8 +123,8 @@ client.on('data', createParser(
                 screen.render();
                 setTimeout(() => process.exit(0), 1500);
             }
-              else if (message.ok) {
-                client.write(encode(clientHello(name)));
+            else if (message.ok) {
+                send(clientHello(name));
             }
             else if (!message.ok) {
                 msg_box.pushLine(`{red-fg}Authentication failed (${message.code}){/red-fg}`);
@@ -253,13 +280,6 @@ type_box.on('submit', function(line) {
             }
             showHelp();
             break;
-        case 'hello' : 
-            if (content.length !== 1) {
-                msg_box.pushLine('Syntax : hello');
-                break; 
-            }
-            message = clientHello(name);
-            break;
         case 'history':
             if (content.length !== 2 || content[1] !== '') {
                 msg_box.pushLine('Syntax : history;');
@@ -391,8 +411,11 @@ type_box.on('submit', function(line) {
             break; 
     }
     
-    if (message) {
-        client.write(encode(message));
+    if (message && !channel) {
+        msg_box.pushLine('Secure channel not ready yet');
+    }
+    else if (message) {
+        send(message);
     }
 
     type_box.clearValue();
