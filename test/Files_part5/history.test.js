@@ -58,14 +58,14 @@ test('diffusion et message de groupe sont enregistrés chez les personnes concer
     await carl.waitFor((m) => m.action === 'server-broadcast');
     assert.ok((await getHistory(carl)).includes('alice : a-tous'));
 
-    alice.send({action: 'cgroupe', sender: 'alice', group: 'hist'});
-    await alice.waitFor((m) => m.action === 'server-create-group');
-    alice.send({action: 'invite', sender: 'alice', group: 'hist', dest: 'bob'});
-    await bob.waitFor((m) => m.action === 'server-invite-group');
-    bob.send({action: 'join', sender: 'bob', group: 'hist'});
-    await bob.waitFor((m) => m.action === 'server-join-group');
-    alice.send({action: 'gbroadcast', sender: 'alice', group: 'hist', msg: 'entre-membres'});
-    await bob.waitFor((m) => m.action === 'server-broadcast-group');
+    alice.send({action: 'client-cgroupe', sender: 'alice', group: 'hist'});
+    await alice.waitFor((m) => m.action === 'server-cgroupe');
+    alice.send({action: 'client-invite', sender: 'alice', group: 'hist', dest: 'bob'});
+    await bob.waitFor((m) => m.action === 'server-invite');
+    bob.send({action: 'client-join', sender: 'bob', group: 'hist'});
+    await bob.waitFor((m) => m.action === 'server-join');
+    alice.send({action: 'client-gbroadcast', sender: 'alice', group: 'hist', msg: 'entre-membres'});
+    await bob.waitFor((m) => m.action === 'server-gbroadcast');
 
     assert.ok((await getHistory(bob)).includes('[hist] alice : entre-membres'));
     assert.ok(!(await getHistory(carl)).some((b) => b.includes('entre-membres')));
@@ -87,7 +87,7 @@ test('l\'historique survit au redémarrage du serveur et reste rattaché au bon 
 test('la commande history exige une authentification', async () => {
     const c = await connect(PORT);
     c.send({action: 'client-history'});
-    const err = await c.waitFor((m) => m.action === 'server-error');
+    const err = await c.waitFor((m) => m.action === 'non-valid');
     assert.equal(err.msg, 'Authentication required');
     await c.close();
 });

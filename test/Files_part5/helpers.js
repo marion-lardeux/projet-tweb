@@ -1,7 +1,7 @@
 const net = require('node:net');
 const {spawn} = require('node:child_process');
-const {encode, createParser} = require('../src/common/protocol');
-const {createHandshake, clientKeyMessage, readKeyMessage, deriveKeys, createChannel} = require('../src/common/crypto');
+const {encode, createParser} = require('../../src/common/protocol');
+const {createHandshake, clientKeyMessage, readKeyMessage, deriveKeys, createChannel} = require('../../src/common/crypto');
 
 function startServer(port, dbFile) {
     const proc = spawn('node', ['src/server/server.js'], {

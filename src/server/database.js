@@ -1,9 +1,10 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const sqlite3 = require('sqlite3');
+const {LIMITS} = require('../common/constants');
 
 const DEFAULT_DB_PATH = path.join(__dirname, '..', '..', 'data', 'chat.db');
-const MAX_HISTORY_PER_USER = 200;
+const MAX_HISTORY_PER_USER = LIMITS.HISTORY;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (

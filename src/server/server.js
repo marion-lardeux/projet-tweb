@@ -3,17 +3,20 @@ const net = require('net');
 const {DEFAULT_HOST, DEFAULT_PORT, CLIENT_ACTIONS, SESSION_STATES} = require('../common/constants');
 const {logaction} = require('../common/debug');
 const {createDatabase} = require('./database');
-const {register, authenticate} = require('./auth');
+const {createAuthService} = require('./auth');
 const {encode, createParser} = require('../common/protocol');
 const {createHandshake, serverKeyMessage, readKeyMessage, deriveKeys, createChannel} = require('../common/crypto');
-const {serverAuthResult, serverHistory, serverHello, serverSend, serverBroadcast, serverListClients, serverQuit, serverError, serverUserConnected, serverUserDisconnected,
-       serverCreateGroup, serverListGroups, serverJoinGroup, serverLeaveGroup, serverMembersGroup, serverBroadcastGroup, serverAdminGroup,
-       serverMessagesGroup, serverInviteGroup, serverKickGroup, serverBanGroup, serverUnbanGroup, serverStatesGroup} = require('./messages');
-const {membersList, removeGroupMember, addState, resolveGroup, pushLimited} = require("./groups");
+const {serverAuthResult, serverHistory, serverHello, serverSend, serverBroadcast, serverListClients, serverQuit, serverNonValid,
+       serverCreateGroup, serverListGroups, serverJoinGroup, serverLeaveGroup, serverMembersGroup, serverBroadcastGroup,
+       serverMessagesGroup, serverInviteGroup, serverKickGroup, serverBanGroup, serverUnbanGroup, serverStatesGroup, serverNewAdmin, serverDeleteGroup} = require('./messages');
+const {createGroupService, membersList} = require("./groups");
+const {createMessageService} = require("./messaging");
 
 const users = {};
-const groups = {};
 let db;
+let authService;
+const groupService = createGroupService(users);
+const messageService = createMessageService(users, {send, remember});
 const HISTORY_LIMIT = 50;
 const host = process.env.HOST || DEFAULT_HOST;
 const port = process.env.PORT || DEFAULT_PORT;
@@ -26,7 +29,7 @@ function send(socket, message) {
 }
 
 function sendError(socket, message) {
-    send(socket, serverError(socket.name, message));
+    send(socket, serverNonValid(socket.name, message));
 }
 
 function broadcast(message, except = null) {
@@ -77,7 +80,7 @@ function handleKeyExchange(socket, message) {
         socket.channel = createChannel(keys);
         markSecure(socket);
     } catch (err) {
-        socket.end(encode(serverError(undefined, 'Secure channel required')));
+        socket.end(encode(serverNonValid(undefined, 'Secure channel required')));
     }
 }
 
@@ -91,11 +94,10 @@ async function handleAuth(socket, msg) {
     socket.authInProgress = true;
     try {
         if (msg.action === CLIENT_ACTIONS.REGISTER) {
-            const result = await register(db, msg.name, msg.password);
+            const result = await authService.register(msg.name, msg.password);
             return send(socket, serverAuthResult(result.ok, result.code));
         }
-
-        const result = await authenticate(db, msg.name, msg.password);
+        const result = await authService.authenticate(msg.name, msg.password);
         if (!result.ok) {
             return send(socket, serverAuthResult(false, result.code));
         }
@@ -110,7 +112,7 @@ async function handleAuth(socket, msg) {
         socket.state = SESSION_STATES.AUTHENTICATED;
         users[socket.name] = socket;
         send(socket, serverAuthResult(true, 'ok'));
-        broadcast(serverUserConnected(socket.name), socket);
+        broadcast(serverHello(socket.name), socket);
         broadcast(serverListClients(socket.name, Object.keys(users)));
     } catch (err) {
         console.error('Auth error:', err.message);
@@ -145,7 +147,7 @@ const server = net.createServer((socket) => {
             }
             switch(msg.action) {
                 case CLIENT_ACTIONS.HELLO:
-                    send(socket, serverHello(socket.name));
+                    send(socket, serverHello(socket.name, 'Welcome ' + socket.name));
                     break;
 
                 case CLIENT_ACTIONS.HISTORY:
@@ -157,251 +159,163 @@ const server = net.createServer((socket) => {
                         });
                     break;
 
-                case CLIENT_ACTIONS.SEND:
-                    if (!msg.dest || !msg.msg) {
-                        return sendError(socket, 'Syntax : s;dest;message');
-                    }
-                    if (!users[msg.dest]) {
-                        return sendError(socket, 'User not found');
-                    }
-                    send(users[msg.dest], serverSend(socket.name, msg.dest, msg.msg));
-                    if (msg.dest !== socket.name) {
-                        send(socket, serverSend(socket.name, msg.dest, msg.msg));
-                    }
-                    remember(socket.userId, 'private', socket.name + ' -> ' + msg.dest + ' : ' + msg.msg);
-                    if (msg.dest !== socket.name) {
-                        remember(users[msg.dest].userId, 'private', socket.name + ' -> ' + msg.dest + ' : ' + msg.msg);
+                case CLIENT_ACTIONS.SEND: {
+                    const error = messageService.privateMessage(socket, msg);
+                    if (error) {
+                        return sendError(socket, error);
                     }
                     break;
+                }
 
-                case CLIENT_ACTIONS.BROADCAST:
-                    if (!msg.msg) {
-                        return sendError(socket, 'Syntax : b;message');
-                    }
-                    broadcast(serverBroadcast(socket.name, msg.msg));
-                    for (const name in users) {
-                        remember(users[name].userId, 'broadcast', socket.name + ' : ' + msg.msg);
+                case CLIENT_ACTIONS.BROADCAST: {
+                    const error = messageService.broadcastAll(socket, msg);
+                    if (error) {
+                        return sendError(socket, error);
                     }
                     break;
+                }
 
-                case CLIENT_ACTIONS.LIST_CLIENTS:
-                    send(socket, serverListClients(socket.name, Object.keys(users), msg.cmd));
+                case CLIENT_ACTIONS.LIST:
+                    messageService.listClients(socket, msg.cmd);
                     break;
 
                 case CLIENT_ACTIONS.QUIT:
-                    send(socket, serverQuit(socket.name));
-                    socket.end();
+                    messageService.quit(socket);
                     break;
 
-                case CLIENT_ACTIONS.GCREATE:
-                    if (!msg.group) {
-                        return sendError(socket, 'Syntax : cg;group');
+                case CLIENT_ACTIONS.CREATE_GROUP:
+                    try {
+                        const created = groupService.create(msg.group, socket);
+                        send(socket, serverCreateGroup(socket.name, msg.group));
+                        groupBroadcast(serverMembersGroup(socket.name, msg.group, membersList(created.admins, created.members)), created.members);
+                    } catch (err) {
+                        sendError(socket, err.message);
                     }
-                    if (groups[msg.group]) {
-                        return sendError(socket, 'Group name already used');
-                    }
-                    groups[msg.group] = {admins: {}, members: {}, banned: {}, invited: {}, messages: [], states: []};
-                    groups[msg.group].admins[socket.name] = users[socket.name];
-                    groups[msg.group].members[socket.name] = users[socket.name];
-                    addState(groups, msg.group, 'create', socket.name);
-                    send(socket, serverCreateGroup(socket.name, msg.group));
-                    groupBroadcast(serverMembersGroup(socket.name, msg.group, membersList(groups[msg.group].admins, groups[msg.group].members)), groups[msg.group].members);
                     break;
 
-                case CLIENT_ACTIONS.GLIST:
-                    send(socket, serverListGroups(socket.name, Object.keys(groups)));
+                case CLIENT_ACTIONS.LIST_GROUPS:
+                    send(socket, serverListGroups(socket.name, groupService.names()));
                     break;
 
-                case CLIENT_ACTIONS.GJOIN:
-                    if (!msg.group) {
-                        return sendError(socket, 'Syntax : j;group');
+                case CLIENT_ACTIONS.JOIN_GROUP:
+                    try {
+                        const joined = groupService.join(msg.group, socket);
+                        groupBroadcast(serverJoinGroup(socket.name, msg.group), joined.members);
+                        groupBroadcast(serverMembersGroup(socket.name, msg.group, membersList(joined.admins, joined.members)), joined.members);
+                    } catch (err) {
+                        sendError(socket, err.message);
                     }
-                    if (!groups[msg.group]) {
-                        return sendError(socket, 'Group does not exist');
-                    }
-                    if (groups[msg.group].members[socket.name]) {
-                        return sendError(socket, 'Already member of this group');
-                    }
-                    if (groups[msg.group].banned[socket.name]) {
-                        return sendError(socket, 'Banned from this group');
-                    }
-                    if (!groups[msg.group].invited[socket.name]) {
-                        return sendError(socket, 'Not invited to this group');
-                    }
-                    groups[msg.group].members[socket.name] = users[socket.name];
-                    delete groups[msg.group].invited[socket.name];
-                    addState(groups, msg.group, 'join', socket.name);
-                    groupBroadcast(serverJoinGroup(socket.name, msg.group), groups[msg.group].members);
-                    groupBroadcast(serverMembersGroup(socket.name, msg.group, membersList(groups[msg.group].admins, groups[msg.group].members)), groups[msg.group].members);
                     break;
 
-                case CLIENT_ACTIONS.GLEAVE:
-                    if (!msg.group) {
-                        return sendError(socket, 'Syntax : leave;group');
-                    }
-                    if (!groups[msg.group]) {
-                        return sendError(socket, 'Group does not exist');
-                    }
-                    if (!groups[msg.group].members[socket.name]) {
-                        return sendError(socket, 'Not a member of this group');
-                    }
-                    if (removeGroupMember(users, groups, socket.name, msg.group, true)) {
-                        addState(groups, msg.group, 'leave', socket.name);
+                case CLIENT_ACTIONS.LEAVE_GROUP:
+                    try {
+                        const left = groupService.leave(msg.group, socket);
                         send(socket, serverLeaveGroup(socket.name, msg.group));
                         send(socket, serverMembersGroup(socket.name));
-                        if (groups[msg.group]) {
-                            groupBroadcast(serverLeaveGroup(socket.name, msg.group), groups[msg.group].members);
-                            groupBroadcast(serverMembersGroup(socket.name, msg.group, membersList(groups[msg.group].admins, groups[msg.group].members)), groups[msg.group].members);
+                        if (left.deleted) {
+                            send(socket, serverDeleteGroup(msg.group));
                         }
+                        else {
+                            const group = groupService.get(msg.group);
+                            groupBroadcast(serverLeaveGroup(socket.name, msg.group), group.members);
+                            if (left.newAdmin) {
+                                groupBroadcast(serverNewAdmin(msg.group, left.newAdmin), group.members);
+                            }
+                            groupBroadcast(serverMembersGroup(socket.name, msg.group, membersList(group.admins, group.members)), group.members);
+                        }
+                    } catch (err) {
+                        sendError(socket, err.message);
                     }
                     break;
 
-                case CLIENT_ACTIONS.GMEMBERS:
-                    if (!msg.group) {
-                        return sendError(socket, 'Syntax : members;group');
+                case CLIENT_ACTIONS.MEMBERS_GROUP:
+                    try {
+                        const group = groupService.get(msg.group);
+                        send(socket, serverMembersGroup(socket.name, msg.group, membersList(group.admins, group.members), msg.cmd));
+                    } catch (err) {
+                        sendError(socket, err.message);
                     }
-                    if (!groups[msg.group]) {
-                        return sendError(socket, 'Group does not exist.');
-                    }
-                    if (!groups[msg.group].members[socket.name]) {
-                        return sendError(socket, 'Not a member of this group.');
-                    }
-                    send(socket, serverMembersGroup(socket.name, msg.group, membersList(groups[msg.group].admins, groups[msg.group].members), msg.cmd));
                     break;
 
-                case CLIENT_ACTIONS.GBROADCAST:
+                case CLIENT_ACTIONS.BROADCAST_GROUP:
                     if (!msg.group || !msg.msg) {
                         return sendError(socket, 'Syntax : bg;group;msg');
                     }
-                    if (!groups[msg.group]) {
-                        return sendError(socket, 'Group does not exist.');
-                    }
-                    if (!groups[msg.group].members[socket.name]) {
-                        return sendError(socket, 'Not a member of this group.');
-                    }
-                    pushLimited(groups[msg.group].messages, {sender: socket.name, msg: msg.msg, date: new Date().toISOString()});
-                    groupBroadcast(serverBroadcastGroup(socket.name, msg.group, msg.msg), groups[msg.group].members);
-                    for (const name in groups[msg.group].members) {
-                        remember(users[name].userId, 'group', '[' + msg.group + '] ' + socket.name + ' : ' + msg.msg);
+                    try {
+                        const group = groupService.post(msg.group, socket, msg.msg);
+                        groupBroadcast(serverBroadcastGroup(socket.name, msg.group, msg.msg), group.members);
+                        for (const name in group.members) {
+                            remember(users[name].userId, 'group', '[' + msg.group + '] ' + socket.name + ' : ' + msg.msg);
+                        }
+                    } catch (err) {
+                        sendError(socket, err.message);
                     }
                     break;
 
-                case CLIENT_ACTIONS.GMSGS: {
-                    const group = resolveGroup(users, groups, socket, msg, 'Syntax : messages;group');
-                    if (!group) {
-                        return;
-                    }
-                    send(socket, serverMessagesGroup(socket.name, msg.group, group.messages));
-                    break;
-                }
-
-                case CLIENT_ACTIONS.GSTATES: {
-                    const group = resolveGroup(users, groups, socket, msg, 'Syntax : states;group');
-                    if (!group) {
-                        return;
-                    }
-                    send(socket, serverStatesGroup(socket.name, msg.group, group.states));
-                    break;
-                }
-
-                case CLIENT_ACTIONS.GINVITE: {
-                    const group = resolveGroup(users, groups, socket, msg, 'Syntax : invite;group;dest', {dest: true});
-                    if (!group) {
-                        return;
-                    }
-                    if (!has(users, msg.dest)) {
-                        return sendError(socket, 'User not found.');
-                    }
-                    if (has(group.members, msg.dest)) {
-                        return sendError(socket, 'User already member of this group.');
-                    }
-                    if (has(group.banned, msg.dest)) {
-                        return sendError(socket, 'User is banned from this group.');
-                    }
-                    if (!has(group.invited, msg.dest)) {
-                        group.invited[msg.dest] = socket.name;
-                    }
-                    addState(groups, msg.group, 'invite', socket.name, msg.dest);
-                    send(socket, serverInviteGroup(socket.name, msg.group, msg.dest));
-                    send(users[msg.dest], serverInviteGroup(socket.name, msg.group, msg.dest));
-                    break;
-                }
-
-                case CLIENT_ACTIONS.GKICK: {
-                    const group = resolveGroup(users, groups, socket, msg, 'Syntax : kick;group;dest;reason', {dest: true, reason: true, admin: true});
-                    if (!group) {
-                        return;
-                    }
-                    if (has(group.admins, msg.dest)) {
-                        return sendError(socket, 'Admins cannot be kicked.');
-                    }
-                    delete group.members[msg.dest];
-                    addState(groups, msg.group, 'kick', socket.name, msg.dest, msg.reason);
-                    send(users[msg.dest], serverKickGroup(socket.name, msg.group, msg.dest, msg.reason));
-                    groupBroadcast(serverKickGroup(socket.name, msg.group, msg.dest, msg.reason), group.members);
-                    groupBroadcast(serverMembersGroup(socket.name, msg.group, membersList(group.admins, group.members)), group.members);
-                    break;
-                }
-
-                case CLIENT_ACTIONS.GBAN: {
-                    const group = resolveGroup(users, groups, socket, msg, 'Syntax : ban;group;dest;reason', {dest: true, reason: true, admin: true});
-                    if (!group) {
-                        return;
-                    }
-                    if (has(group.admins, msg.dest)) {
-                        return sendError(socket, 'Admins cannot be banned.');
-                    }
-                    if (has(group.banned, msg.dest)) {
-                        return sendError(socket, 'User already banned.');
-                    }
-                    delete group.members[msg.dest];
-                    delete group.invited[msg.dest];
-                    group.banned[msg.dest] = {by: socket.name, reason: msg.reason};
-                    addState(groups, msg.group, 'ban', socket.name, msg.dest, msg.reason);
-                    send(users[msg.dest], serverBanGroup(socket.name, msg.group, msg.dest, msg.reason));
-                    groupBroadcast(serverBanGroup(socket.name, msg.group, msg.dest, msg.reason), group.members);
-                    groupBroadcast(serverMembersGroup(socket.name, msg.group, membersList(group.admins, group.members)), group.members);
-                    break;
-                }
-
-                case CLIENT_ACTIONS.GUNBAN: {
-                    const group = resolveGroup(users, groups, socket, msg, 'Syntax : unban;group;dest', {dest: true, admin: true});
-                    if (!group) {
-                        return;
-                    }
-                    if (!has(group.banned, msg.dest)) {
-                        return sendError(socket, 'User is not banned from this group.');
-                    }
-                    delete group.banned[msg.dest];
-                    addState(groups, msg.group, 'unban', socket.name, msg.dest);
-                    groupBroadcast(serverUnbanGroup(socket.name, msg.group, msg.dest), group.members);
-                    if (has(users, msg.dest)) {
-                        send(users[msg.dest], serverUnbanGroup(socket.name, msg.group, msg.dest));
+                case CLIENT_ACTIONS.MESSAGES_GROUP: {
+                    try {
+                        const group = groupService.resolve(socket, msg, 'Syntax : messages;group');
+                        send(socket, serverMessagesGroup(socket.name, msg.group, group.messages));
+                    } catch (err) {
+                        sendError(socket, err.message);
                     }
                     break;
                 }
 
-                case CLIENT_ACTIONS.GADMIN:
-                    if (!msg.group || !msg.dest) {
-                        return sendError(socket, 'Syntax : admin;group;dest');
+                case CLIENT_ACTIONS.STATES_GROUP: {
+                    try {
+                        const group = groupService.resolve(socket, msg, 'Syntax : states;group');
+                        send(socket, serverStatesGroup(socket.name, msg.group, group.states));
+                    } catch (err) {
+                        sendError(socket, err.message);
                     }
-                    if (!groups[msg.group]) {
-                        return sendError(socket, 'Group does not exist.');
-                    }
-                    if (!groups[msg.group].members[socket.name] || !groups[msg.group].admins[socket.name] ) {
-                        return sendError(socket, 'Not an admin member of this group.');
-                    }
-                    if (!users[msg.dest] || !groups[msg.group].members[msg.dest]) {
-                        return sendError(socket, 'User not found.');
-                    }
-                    if (groups[msg.group].admins[msg.dest]) {
-                        return sendError(socket, 'User already admin in this group.');
-                    }
-                    groups[msg.group].admins[msg.dest] = users[msg.dest];
-                    send(socket, serverAdminGroup(socket.name, msg.group, msg.dest));
-                    send(users[msg.dest], serverAdminGroup(socket.name, msg.group, msg.dest));
-                    groupBroadcast(serverMembersGroup(socket.name, msg.group, membersList(groups[msg.group].admins, groups[msg.group].members)), groups[msg.group].members);
                     break;
+                }
+
+                case CLIENT_ACTIONS.INVITE_GROUP: {
+                    try {
+                        groupService.invite(msg, socket, 'Syntax : invite;group;dest');
+                        send(socket, serverInviteGroup(socket.name, msg.group, msg.dest));
+                        send(users[msg.dest], serverInviteGroup(socket.name, msg.group, msg.dest));
+                    } catch (err) {
+                        sendError(socket, err.message);
+                    }
+                    break;
+                }
+
+                case CLIENT_ACTIONS.KICK_GROUP: {
+                    try {
+                        const group = groupService.kick(msg, socket, 'Syntax : kick;group;dest;reason');
+                        send(users[msg.dest], serverKickGroup(socket.name, msg.group, msg.dest, msg.reason));
+                        groupBroadcast(serverKickGroup(socket.name, msg.group, msg.dest, msg.reason), group.members);
+                        groupBroadcast(serverMembersGroup(socket.name, msg.group, membersList(group.admins, group.members)), group.members);
+                    } catch (err) {
+                        sendError(socket, err.message);
+                    }
+                    break;
+                }
+
+                case CLIENT_ACTIONS.BAN_GROUP: {
+                    try {
+                        const group = groupService.ban(msg, socket, 'Syntax : ban;group;dest;reason');
+                        send(users[msg.dest], serverBanGroup(socket.name, msg.group, msg.dest, msg.reason));
+                        groupBroadcast(serverBanGroup(socket.name, msg.group, msg.dest, msg.reason), group.members);
+                        groupBroadcast(serverMembersGroup(socket.name, msg.group, membersList(group.admins, group.members)), group.members);
+                    } catch (err) {
+                        sendError(socket, err.message);
+                    }
+                    break;
+                }
+
+                case CLIENT_ACTIONS.UNBAN_GROUP: {
+                    try {
+                        groupService.unban(msg, socket, 'Syntax : unban;group;dest');
+                        send(socket, serverUnbanGroup(socket.name, msg.group, msg.dest));
+                    } catch (err) {
+                        sendError(socket, err.message);
+                    }
+                    break;
+                }
 
                 default:
                     sendError(socket, 'Unknown command');
@@ -417,19 +331,19 @@ const server = net.createServer((socket) => {
             clearSession(socket);
             return;
         }
-        for (const g in groups) {
-            const wasMember = !!groups[g].members[socket.name];
-            delete groups[g].invited[socket.name];
-            removeGroupMember(users, groups, socket.name, g);
-            if (wasMember) {
-                addState(groups, g, 'leave', socket.name);
-            }
-            if (groups[g]) {
-                groupBroadcast(serverMembersGroup(socket.name, g, membersList(groups[g].admins, groups[g].members)), groups[g].members);
+        for (const g of groupService.names()) {
+            const left = groupService.handleDisconnect(socket.name, g);
+            if (left.wasMember && !left.deleted) {
+                const group = groupService.get(g);
+                groupBroadcast(serverLeaveGroup(socket.name, g), group.members);
+                if (left.newAdmin) {
+                    groupBroadcast(serverNewAdmin(g, left.newAdmin), group.members);
+                }
+                groupBroadcast(serverMembersGroup(socket.name, g, membersList(group.admins, group.members)), group.members);
             }
         }
         delete users[socket.name];
-        broadcast(serverUserDisconnected(socket.name), socket);
+        broadcast(serverQuit(socket.name), socket);
         broadcast(serverListClients(socket.name, Object.keys(users)));
         console.log('DISCONNECTED : ', socket.name);
         clearSession(socket);
@@ -443,6 +357,7 @@ const server = net.createServer((socket) => {
 
 createDatabase().then((database) => {
     db = database;
+    authService = createAuthService(db);
     server.listen(port, host, function() {
         console.log('Server listening on ' + host + ':' + port );
     });

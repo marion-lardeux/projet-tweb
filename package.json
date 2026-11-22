@@ -5,7 +5,7 @@
   "scripts": {
     "server": "node src/server/server.js",
     "client": "node src/client/client.js",
-    "test": "mocha",
+    "test": "mocha \"test/**/*.test.js\"",
     "bench": "node scripts/bench-bcrypt.js"
   },
   "dependencies": {

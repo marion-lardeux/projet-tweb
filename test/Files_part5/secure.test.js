@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const os = require('node:os');
 const fs = require('node:fs');
 const path = require('node:path');
-const {encode} = require('../src/common/protocol');
+const {encode} = require('../../src/common/protocol');
 const {startServer, connect, createAccount, login, getHistory} = require('./helpers');
 
 const PORT = 20080 + Math.floor(Math.random() * 500);
@@ -53,7 +53,7 @@ test('sur le réseau, ni le mot de passe ni le contenu des messages ne sont lisi
 test('sans négociation, une commande en clair est refusée et la connexion fermée', async () => {
     const c = await connect(PORT, {secure: false});
     c.send({action: 'client-list-clients', sender: 'alice'});
-    const err = await c.waitFor((m) => m.action === 'server-error');
+    const err = await c.waitFor((m) => m.action === 'non-valid');
     assert.equal(err.msg, 'Secure channel required');
     await expectClosed(c);
 });
@@ -75,7 +75,7 @@ test('enveloppe altérée : connexion fermée, et ni les groupes, ni l\'historiq
     const alice = await login(PORT, 'alice', PWD);
     const bob = await login(PORT, 'bob', PWD);
 
-    alice.sendRaw(encode(tamper(alice.channel.seal({action: 'cgroupe', sender: 'alice', group: 'pirate'}), 'mac')));
+    alice.sendRaw(encode(tamper(alice.channel.seal({action: 'client-cgroupe', sender: 'alice', group: 'pirate'}), 'mac')));
     await expectClosed(alice);
 
     const alice2 = await login(PORT, 'alice', PWD);
@@ -86,8 +86,8 @@ test('enveloppe altérée : connexion fermée, et ni les groupes, ni l\'historiq
     anonymous.sendRaw(encode(tamper(anonymous.channel.seal({action: 'register', name: 'intrus-altere', password: PWD}), 'iv')));
     await expectClosed(anonymous);
 
-    bob.send({action: 'groups', name: 'bob'});
-    const groups = await bob.waitFor((m) => m.action === 'server-list-groups');
+    bob.send({action: 'client-groups', name: 'bob'});
+    const groups = await bob.waitFor((m) => m.action === 'server-groups');
     assert.ok(!groups.groups.includes('pirate'));
     assert.ok(!(await getHistory(bob)).some((b) => b.includes('jamais-diffuse')));
     assert.ok(!bob.received.some((m) => m.msg === 'jamais-diffuse'));

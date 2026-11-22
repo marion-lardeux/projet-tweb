@@ -1,7 +1,11 @@
 const {SERVER_ACTIONS} = require('../common/constants');
 
-function serverHello(name) {
-    return {sender: name, action: SERVER_ACTIONS.HELLO};
+function serverHello(name, message) {
+    const res = {sender: name, action: SERVER_ACTIONS.HELLO};
+    if (message !== undefined) {
+        res.msg = message;
+    }
+    return res;
 }
 
 function serverSend(sender, dest, message) {
@@ -13,15 +17,15 @@ function serverBroadcast(sender, message) {
 }
 
 function serverListClients(name, clients, cmd) {
-    return {sender: name, clients: clients, cmd: cmd, action: SERVER_ACTIONS.LIST_CLIENTS};
+    return {sender: name, clients: clients, cmd: cmd, action: SERVER_ACTIONS.LIST};
 }
 
 function serverQuit(name) {
     return {sender: name, action: SERVER_ACTIONS.QUIT};
 }
 
-function serverError(name, message) {
-    return {sender: name, msg: message, action: SERVER_ACTIONS.ERROR};
+function serverNonValid(name, message) {
+    return {sender: name, msg: message, action: SERVER_ACTIONS.NONVALID};
 }
 
 function serverUserConnected(name) {
@@ -33,55 +37,59 @@ function serverUserDisconnected(name) {
 }
 
 function serverCreateGroup(name, group) {
-    return {sender: name, group: group, action: SERVER_ACTIONS.GCREATE};
+    return {sender: name, group: group, action: SERVER_ACTIONS.CREATE_GROUP};
 }
 
 function serverListGroups(name, groups) {
-    return {sender: name, groups: groups, action: SERVER_ACTIONS.GLIST};
+    return {sender: name, groups: groups, action: SERVER_ACTIONS.LIST_GROUPS};
 }
 
 function serverJoinGroup(name, group) {
-    return {sender: name, group: group, action: SERVER_ACTIONS.GJOIN};
+    return {sender: name, group: group, action: SERVER_ACTIONS.JOIN_GROUP};
 }
 
 function serverLeaveGroup(name, group) {
-    return {sender: name, group: group, action: SERVER_ACTIONS.GLEAVE};
+    return {sender: name, group: group, action: SERVER_ACTIONS.LEAVE_GROUP};
 }
 
 function serverMembersGroup(name, group, members, cmd) {
-    return {sender: name, group: group, members: members, cmd: cmd, action: SERVER_ACTIONS.GMEMBERS};
+    return {sender: name, group: group, members: members, cmd: cmd, action: SERVER_ACTIONS.MEMBERS_GROUP};
 }
 
 function serverBroadcastGroup(name, group, message) {
-    return {sender: name, group: group, msg: message, action: SERVER_ACTIONS.GBROADCAST};
+    return {sender: name, group: group, message: message, action: SERVER_ACTIONS.BROADCAST_GROUP};
 }
 
 function serverMessagesGroup(name, group, messages) {
-    return {sender: name, group: group, messages: messages, action: SERVER_ACTIONS.GMSGS};
+    return {sender: name, group: group, messages: messages, action: SERVER_ACTIONS.MESSAGES_GROUP};
 }
 
 function serverInviteGroup(name, group, dest) {
-    return {sender: name, group: group, dest: dest, action: SERVER_ACTIONS.GINVITE};
+    return {sender: name, group: group, dest: dest, action: SERVER_ACTIONS.INVITE_GROUP};
 }
 
 function serverKickGroup(name, group, dest, reason) {
-    return {sender: name, group: group, dest: dest, reason: reason, action: SERVER_ACTIONS.GKICK};
+    return {sender: name, group: group, dest: dest, reason: reason, action: SERVER_ACTIONS.KICK_GROUP};
 }
 
 function serverBanGroup(name, group, dest, reason) {
-    return {sender: name, group: group, dest:dest, reason: reason, action: SERVER_ACTIONS.GBAN};
+    return {sender: name, group: group, dest:dest, reason: reason, action: SERVER_ACTIONS.BAN_GROUP};
 }
 
 function serverUnbanGroup(name, group, dest) {
-    return {sender: name, group: group, dest: dest, action: SERVER_ACTIONS.GUNBAN};
+    return {sender: name, group: group, dest: dest, action: SERVER_ACTIONS.UNBAN_GROUP};
 }
 
 function serverStatesGroup(name, group, states) {
-    return {sender: name, group: group, states: states, action: SERVER_ACTIONS.GSTATES};
+    return {sender: name, group: group, states: states, action: SERVER_ACTIONS.STATES_GROUP};
 }
 
-function serverAdminGroup(name, group, dest) {
-    return {sender: name, group: group, dest: dest, ACTION: SERVER_ACTIONS.GADMIN};
+function serverNewAdmin(group, newAdmin) {
+    return {group: group, newAdmin: newAdmin, action: SERVER_ACTIONS.NEW_ADMIN};
+}
+
+function serverDeleteGroup(group) {
+    return {group: group, action: SERVER_ACTIONS.DELETE_GROUP};
 }
 
 function serverAuthResult(ok, code) {
@@ -99,7 +107,7 @@ module.exports = {
     serverBroadcast,
     serverListClients,
     serverQuit,
-    serverError,
+    serverNonValid,
     serverUserConnected,
     serverUserDisconnected,
     serverCreateGroup,
@@ -114,7 +122,8 @@ module.exports = {
     serverBanGroup,
     serverUnbanGroup,
     serverStatesGroup,
-    serverAdminGroup,
+    serverNewAdmin, 
+    serverDeleteGroup,
     serverAuthResult, 
     serverHistory
 };

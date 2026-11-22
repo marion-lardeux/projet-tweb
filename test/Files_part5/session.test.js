@@ -29,7 +29,7 @@ async function tryLogin(name, password) {
 test('avant authentification : les commandes de messagerie sont refusées', async () => {
     const c = await connect(PORT);
     c.send({action: 'client-list-clients', sender: 'alice'});
-    const err = await c.waitFor((m) => m.action === 'server-error');
+    const err = await c.waitFor((m) => m.action === 'non-valid');
     assert.equal(err.msg, 'Authentication required');
     await c.close();
 });
@@ -40,7 +40,7 @@ test('mauvais mot de passe : auth-failed, et la messagerie reste fermée', async
     const r = await c.waitFor((m) => m.action === 'auth-result');
     assert.deepEqual([r.ok, r.code], [false, 'auth-failed']);
     c.send({action: 'client-broadcast', sender: 'alice', msg: 'coucou'});
-    await c.waitFor((m) => m.action === 'server-error');
+    await c.waitFor((m) => m.action === 'non-valid');
     await c.close();
 });
 
@@ -63,7 +63,7 @@ test('hello après authentification : le serveur répond avec le nom de la sessi
 test('hello avant authentification : refusé', async () => {
     const c = await connect(PORT);
     c.send({action: 'client-hello', sender: 'alice'});
-    const err = await c.waitFor((m) => m.action === 'server-error');
+    const err = await c.waitFor((m) => m.action === 'non-valid');
     assert.equal(err.msg, 'Authentication required');
     await c.close();
 });
@@ -77,10 +77,10 @@ test('usurpation : le champ sender est ignoré, seule la session compte', async 
     const received = await bob.waitFor((m) => m.action === 'server-send');
     assert.equal(received.sender, 'alice');
 
-    alice.send({action: 'cgroupe', sender: 'alice', group: 'g1'});
-    await alice.waitFor((m) => m.action === 'server-create-group');
-    alice.send({action: 'msgs', sender: 'bob', group: 'g1'});
-    const err = await alice.waitFor((m) => m.action === 'server-error' && /identity/i.test(m.msg));
+    alice.send({action: 'client-cgroupe', sender: 'alice', group: 'g1'});
+    await alice.waitFor((m) => m.action === 'server-cgroupe');
+    alice.send({action: 'client-msgs', sender: 'bob', group: 'g1'});
+    const err = await alice.waitFor((m) => m.action === 'non-valid' && /identity/i.test(m.msg));
     assert.ok(err);
     await alice.close();
     await bob.close();
@@ -98,8 +98,9 @@ test('un même compte ne peut pas ouvrir deux sessions', async () => {
 test('fermeture : la session est effacée, le compte peut se reconnecter', async () => {
     const bob = await login(PORT, 'bob', PWD);
     const alice = await login(PORT, 'alice', PWD);
+    await bob.waitFor((m) => m.action === 'server-hello' && m.sender === 'alice' && m.msg === undefined);
     await alice.close();
-    await bob.waitFor((m) => m.action === 'server-user-disconnected' && m.sender === 'alice');
+    await bob.waitFor((m) => m.action === 'server-quit' && m.sender === 'alice');
 
     bob.send({action: 'client-list-clients', sender: 'bob', cmd: true});
     const list = await bob.waitFor((m) => m.action === 'server-list-clients' && m.cmd === true);
@@ -147,17 +148,39 @@ test('non-régression parties 1 et 2 : privé, diffusion, liste, groupe', async 
     const list = await alice.waitFor((m) => m.action === 'server-list-clients' && m.cmd === true);
     assert.deepEqual([...list.clients].sort(), ['alice', 'bob']);
 
-    alice.send({action: 'cgroupe', sender: 'alice', group: 'wob'});
-    await alice.waitFor((m) => m.action === 'server-create-group');
-    alice.send({action: 'invite', sender: 'alice', group: 'wob', dest: 'bob'});
-    await bob.waitFor((m) => m.action === 'server-invite-group');
-    bob.send({action: 'join', sender: 'bob', group: 'wob'});
-    await bob.waitFor((m) => m.action === 'server-join-group');
-    bob.send({action: 'gbroadcast', sender: 'bob', group: 'wob', msg: 'hello'});
-    await alice.waitFor((m) => m.action === 'server-broadcast-group' && m.msg === 'hello');
-    alice.send({action: 'msgs', sender: 'alice', group: 'wob'});
-    const hist = await alice.waitFor((m) => m.action === 'server-messages-group');
+    alice.send({action: 'client-cgroupe', sender: 'alice', group: 'wob'});
+    await alice.waitFor((m) => m.action === 'server-cgroupe');
+    alice.send({action: 'client-invite', sender: 'alice', group: 'wob', dest: 'bob'});
+    await bob.waitFor((m) => m.action === 'server-invite');
+    bob.send({action: 'client-join', sender: 'bob', group: 'wob'});
+    await bob.waitFor((m) => m.action === 'server-join');
+    bob.send({action: 'client-gbroadcast', sender: 'bob', group: 'wob', msg: 'hello'});
+    await alice.waitFor((m) => m.action === 'server-gbroadcast' && m.message === 'hello');
+    alice.send({action: 'client-msgs', sender: 'alice', group: 'wob'});
+    const hist = await alice.waitFor((m) => m.action === 'server-msgs');
     assert.deepEqual(hist.messages.map((m) => m.msg), ['hello']);
+
+    await alice.close();
+    await bob.close();
+});
+
+test('départ de l’admin : server-new-admin pour le membre suivant ; dernier départ : server-delete-group', async () => {
+    const alice = await login(PORT, 'alice', PWD);
+    const bob = await login(PORT, 'bob', PWD);
+    alice.send({action: 'client-cgroupe', sender: 'alice', group: 'adm'});
+    await alice.waitFor((m) => m.action === 'server-cgroupe');
+    alice.send({action: 'client-invite', sender: 'alice', group: 'adm', dest: 'bob'});
+    await bob.waitFor((m) => m.action === 'server-invite');
+    bob.send({action: 'client-join', sender: 'bob', group: 'adm'});
+    await bob.waitFor((m) => m.action === 'server-join');
+
+    alice.send({action: 'client-leave', sender: 'alice', group: 'adm'});
+    const newAdmin = await bob.waitFor((m) => m.action === 'server-new-admin');
+    assert.deepEqual([newAdmin.group, newAdmin.newAdmin], ['adm', 'bob']);
+
+    bob.send({action: 'client-leave', sender: 'bob', group: 'adm'});
+    const deleted = await bob.waitFor((m) => m.action === 'server-delete-group');
+    assert.equal(deleted.group, 'adm');
 
     await alice.close();
     await bob.close();
